@@ -6,6 +6,7 @@ import { Badge, Button, Chip, Empty, ErrorBox, Fab, List, ListRow, Row, Screen, 
 import { useCollection } from '../../lib/hooks'
 import type { Rec } from '../../lib/api'
 import { font, SPECIES, speciesOf, useTheme, useWide } from '../../lib/theme'
+import { tr } from '../../lib/i18n'
 
 const STATUS: Record<string, { tone: Tone; label: string }> = {
   healthy: { tone: 'ok', label: 'Healthy' }, sick: { tone: 'danger', label: 'Sick' }, pregnant: { tone: 'info', label: 'Pregnant' },
@@ -47,12 +48,12 @@ export default function Animals() {
 
   return (
     <Screen
-      title="Animals"
+      title={tr('Animals')}
       subtitle={`${total} head across ${live.length} records${sick ? `, ${sick} sick` : ''}`}
       refreshing={loading}
       onRefresh={refresh}
-      action={wide ? <Button title="Add animal" icon="add" onPress={add} /> : null}
-      fab={<Fab onPress={add} label="Add animal" />}
+      action={wide ? <Button title={tr('Add animal')} icon="add" onPress={add} /> : null}
+      fab={<Fab onPress={add} label={tr('Add animal')} />}
     >
       {error ? <ErrorBox message={error} onRetry={refresh} /> : null}
 
@@ -68,13 +69,13 @@ export default function Animals() {
           />
         </View>
         <Row gap={6}>
-          <Chip label="All" active={species === 'all'} count={total} onPress={() => setSpecies('all')} />
-          {SPECIES.map((s) => <Chip key={s.key} lead={<SpeciesIcon species={s.key} size={15} />} label={s.label} count={counts[s.key]} active={species === s.key} onPress={() => setSpecies(s.key)} />)}
+          <Chip label={tr('All')} active={species === 'all'} count={total} onPress={() => setSpecies('all')} />
+          {SPECIES.map((s) => <Chip key={s.key} lead={<SpeciesIcon species={s.key} size={15} />} label={tr(s.label)} count={counts[s.key]} active={species === s.key} onPress={() => setSpecies(s.key)} />)}
         </Row>
       </View>
 
       {!loading && shown.length === 0 ? (
-        <Empty icon="paw-outline" title={q ? 'No match' : 'No animals yet'} detail={q ? `Nothing matches “${query}”.` : 'Add each goat or cow, or a whole flock of chickens with a head count.'} action={!q ? <Button title="Add animal" icon="add" onPress={add} /> : null} />
+        <Empty icon="paw-outline" title={q ? tr('No match') : tr('No animals yet')} detail={q ? `Nothing matches “${query}”.` : tr('Add each goat or cow, or a whole flock of chickens with a head count.')} action={!q ? <Button title={tr('Add animal')} icon="add" onPress={add} /> : null} />
       ) : (
         <List>
           {wide ? (
@@ -94,19 +95,19 @@ export default function Animals() {
                       <T weight={500} numberOfLines={1} style={{ flex: 1 }}>{a.name || 'Unnamed'}</T>
                       <T muted style={{ width: COLS.tag }}>{a.tag ? `#${a.tag}` : '—'}</T>
                       <T muted numberOfLines={1} style={{ width: COLS.breed }}>{a.breed || '—'}</T>
-                      <T muted style={{ width: COLS.sex }}>{SEX[a.sex] ?? '—'}</T>
+                      <T muted style={{ width: COLS.sex }}>{SEX[a.sex] ? tr(SEX[a.sex]) : '—'}</T>
                       <T num weight={500} style={{ width: COLS.head, textAlign: 'right' }}>{head(a)}</T>
-                      <View style={{ width: COLS.status, paddingLeft: 12 }}><Badge label={st.label} tone={st.tone} dot /></View>
+                      <View style={{ width: COLS.status, paddingLeft: 12 }}><Badge label={tr(st.label)} tone={st.tone} dot /></View>
                     </>
                   ) : (
                     <>
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <T weight={500} numberOfLines={1}>{a.name || a.tag || 'Unnamed'}</T>
                         <T muted size={12.5} numberOfLines={1}>
-                          {[head(a) > 1 ? `${head(a)} head` : null, a.tag && `#${a.tag}`, a.breed, SEX[a.sex]].filter(Boolean).join(', ') || speciesOf(a.species)?.one}
+                          {[head(a) > 1 ? `${head(a)} head` : null, a.tag && `#${a.tag}`, a.breed, SEX[a.sex] && tr(SEX[a.sex])].filter(Boolean).join(', ') || tr(speciesOf(a.species)?.one ?? '')}
                         </T>
                       </View>
-                      <Badge label={st.label} tone={st.tone} dot />
+                      <Badge label={tr(st.label)} tone={st.tone} dot />
                     </>
                   )}
                 </View>
@@ -117,7 +118,7 @@ export default function Animals() {
       )}
 
       <View style={{ alignItems: 'center', marginTop: 14 }}>
-        <Button small kind="ghost" title={showGone ? 'Hide sold and dead' : 'Show sold and dead'} onPress={() => setShowGone(!showGone)} />
+        <Button small kind="ghost" title={showGone ? tr('Hide sold and dead') : tr('Show sold and dead')} onPress={() => setShowGone(!showGone)} />
       </View>
     </Screen>
   )

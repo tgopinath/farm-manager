@@ -10,6 +10,9 @@ Architecture: see [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Maintenance** — one-off and repeating upkeep tasks for sheds, tanks, pumps and vehicles.
 - **Cameras** — the phone camera for photos, and farm CCTV over HLS, MJPEG or JPEG snapshots.
 - **AI health check** — a photo goes to Claude's vision model, which reports visible signs of illness, likely conditions, what to do, and whether to call a vet. Saved to the animal's health log.
+- **Weigh with a tape** — no scale needed: heart girth and body length give an estimated live weight (Schaeffer's formula), saved to a weight history with daily gain.
+- **Sale card** — a one-page record for buyers (weight history, vaccines, last health check, price, seller) in Tamil or English, with a QR code, shared on WhatsApp.
+- **Tamil** — Settings → Language switches the main screens to Tamil; anything not yet translated stays in English.
 - **Reminders** — vaccinations due, feed running low, account balance under its minimum, maintenance due, sick animals. Shown on the dashboard and scheduled as 8 am phone notifications.
 
 ```
@@ -76,5 +79,5 @@ Browsers and phone WebViews can't play RTSP. Use the camera or NVR's HLS (`.m3u8
 
 ```bash
 cd server && npm test     # reminder and dashboard logic
-cd app && npx tsc --noEmit
+cd app && npx tsc --noEmit && npm test   # weight maths
 ```

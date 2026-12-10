@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router/js-tabs'
 import { BottomBar, TABS } from '../../components/NavBar'
 import { useTheme, useWide } from '../../lib/theme'
+import { tr } from '../../lib/i18n'
 
 export default function TabsLayout() {
   const t = useTheme()
@@ -14,7 +15,7 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: t.bg },
       }}
     >
-      {TABS.map((tab) => <Tabs.Screen key={tab.name} name={tab.name} options={{ title: tab.label }} />)}
+      {TABS.map((tab) => <Tabs.Screen key={tab.name} name={tab.name} options={{ title: tr(tab.label) }} />)}
     </Tabs>
   )
 }

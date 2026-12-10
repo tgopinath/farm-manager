@@ -40,7 +40,7 @@ export const SCHEMAS: Record<string, { title: string; fields: Field[]; defaults?
     fields: [
       { key: 'animalId', label: 'Animal', type: 'ref', ref: 'animals', required: true },
       { key: 'date', label: 'Date', type: 'date', required: true },
-      { key: 'kind', label: 'Type', type: 'select', options: opts(['check', 'Check-up'], ['treatment', 'Treatment'], ['deworming', 'Deworming'], ['vet', 'Vet visit']) },
+      { key: 'kind', label: 'Type', type: 'select', options: opts(['check', 'Check-up'], ['treatment', 'Treatment'], ['deworming', 'Deworming'], ['vet', 'Vet visit'], ['weight', 'Weighing']) },
       { key: 'summary', label: 'What happened', type: 'textarea', required: true },
       { key: 'cost', label: 'Cost', type: 'number' },
     ],

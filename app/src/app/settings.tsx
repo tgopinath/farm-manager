@@ -1,9 +1,10 @@
-import { Platform } from 'react-native'
+import { Platform, View } from 'react-native'
 import { useEffect, useState } from 'react'
-import { Button, Card, Input, Screen, T } from '../components/ui'
+import { Button, Card, Chip, Input, Row, Screen, T } from '../components/ui'
 import { api, DEMO, getSettings, saveSettings } from '../lib/api'
 import { demo } from '../lib/demo'
 import { useTheme } from '../lib/theme'
+import { getLang, saveLang, tr } from '../lib/i18n'
 
 export default function Settings() {
   const t = useTheme()
@@ -30,9 +31,20 @@ export default function Settings() {
     }
   }
 
+  const language = (
+    <View style={{ marginBottom: 20 }}>
+      <T size={13.5} weight={500} style={{ marginBottom: 6 }}>{tr('Language')}</T>
+      <Row gap={6}>
+        <Chip label="English" active={getLang() === 'en'} onPress={() => saveLang('en')} />
+        <Chip label="தமிழ்" active={getLang() === 'ta'} onPress={() => saveLang('ta')} />
+      </Row>
+    </View>
+  )
+
   if (DEMO) {
     return (
       <Screen max={760}>
+        {language}
         <Card>
           <T bold>Online demo</T>
           <T muted size={14} style={{ marginVertical: 8 }}>
@@ -48,8 +60,9 @@ export default function Settings() {
 
   return (
     <Screen max={760}>
+      {language}
       <Input
-        label="Farm server address"
+        label={tr('Farm server address')}
         value={url}
         onChangeText={setUrl}
         placeholder="https://your-farm.catalystappsail.in"
@@ -59,7 +72,7 @@ export default function Settings() {
         help="Leave empty in the web app to use the address it was opened from."
       />
       <Input
-        label="Farm access key"
+        label={tr('Farm access key')}
         value={key}
         onChangeText={setKey}
         placeholder="Only if the server has one set"
@@ -67,7 +80,7 @@ export default function Settings() {
         autoCorrect={false}
         secureTextEntry
       />
-      <Button title="Save and test connection" busy={busy} onPress={test} />
+      <Button title={tr('Save and test connection')} busy={busy} onPress={test} />
       {status ? (
         <Card style={{ marginTop: 12, backgroundColor: status.ok ? t.soft : t.dangerSoft, borderColor: 'transparent' }}>
           <T color={status.ok ? t.ok : t.danger}>{status.text}</T>

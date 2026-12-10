@@ -9,6 +9,7 @@ import { Button, Card, Chip, Input, Row, Screen, SpeciesIcon, T, useToast } from
 import { api, Rec } from '../../lib/api'
 import { NUMBER_FIELDS, SCHEMAS, type Field } from '../../lib/schema'
 import { today, useTheme } from '../../lib/theme'
+import { tr } from '../../lib/i18n'
 
 const yesterday = () => new Date(Date.now() - 86400000).toISOString().slice(0, 10)
 
@@ -60,7 +61,7 @@ export default function EditRecord() {
 
   async function save() {
     const missing = schema.fields.filter((f) => f.required && !String(values[f.key] ?? '').trim())
-    if (missing.length) return setError(`Please fill in: ${missing.map((f) => f.label).join(', ')}`)
+    if (missing.length) return setError(tr('Please fill in: {fields}', { fields: missing.map((f) => tr(f.label)).join(', ') }))
     const body: Record<string, any> = {}
     for (const f of schema.fields) {
       const raw = String(values[f.key] ?? '').trim()
@@ -95,7 +96,7 @@ export default function EditRecord() {
 
   function field(f: Field) {
     const v = values[f.key] ?? ''
-    const label = f.label + (f.required ? ' *' : '')
+    const label = tr(f.label) + (f.required ? ' *' : '')
     if (f.type === 'select' || f.type === 'ref') {
       const options = f.type === 'select'
         ? f.options ?? []
@@ -104,22 +105,22 @@ export default function EditRecord() {
         <View key={f.key} style={{ marginBottom: 14 }}>
           <T size={13.5} weight={500} style={{ marginBottom: 6 }}>{label}</T>
           <Row>
-            {!f.required ? <Chip label="None" active={!v} onPress={() => set(f.key, '')} /> : null}
-            {options.map((o: { value: string; label: string; species?: string }) => <Chip key={o.value} lead={o.species ? <SpeciesIcon species={o.species} size={15} /> : undefined} label={o.label} active={v === o.value} onPress={() => set(f.key, o.value)} />)}
-            {f.type === 'ref' && options.length === 0 ? <T muted size={13}>Nothing added yet</T> : null}
+            {!f.required ? <Chip label={tr('None')} active={!v} onPress={() => set(f.key, '')} /> : null}
+            {options.map((o: { value: string; label: string; species?: string }) => <Chip key={o.value} lead={o.species ? <SpeciesIcon species={o.species} size={15} /> : undefined} label={tr(o.label)} active={v === o.value} onPress={() => set(f.key, o.value)} />)}
+            {f.type === 'ref' && options.length === 0 ? <T muted size={13}>{tr('Nothing added yet')}</T> : null}
           </Row>
-          {f.help ? <T muted size={12.5} style={{ marginTop: 6 }}>{f.help}</T> : null}
+          {f.help ? <T muted size={12.5} style={{ marginTop: 6 }}>{tr(f.help)}</T> : null}
         </View>
       )
     }
     if (f.type === 'date') {
       return (
         <View key={f.key}>
-          <Input label={label} value={v} onChangeText={(x) => set(f.key, x)} placeholder="YYYY-MM-DD" help={f.help} autoCapitalize="none" />
+          <Input label={label} value={v} onChangeText={(x) => set(f.key, x)} placeholder="YYYY-MM-DD" help={f.help ? tr(f.help) : undefined} autoCapitalize="none" />
           <View style={{ marginTop: -8, marginBottom: 18 }}>
             <Row gap={6}>
-              <Chip label="Today" active={v === today()} onPress={() => set(f.key, today())} />
-              <Chip label="Yesterday" active={v === yesterday()} onPress={() => set(f.key, yesterday())} />
+              <Chip label={tr('Today')} active={v === today()} onPress={() => set(f.key, today())} />
+              <Chip label={tr('Yesterday')} active={v === yesterday()} onPress={() => set(f.key, yesterday())} />
             </Row>
           </View>
         </View>
@@ -132,7 +133,7 @@ export default function EditRecord() {
         value={v}
         onChangeText={(x) => set(f.key, x)}
         placeholder={f.placeholder}
-        help={f.help}
+        help={f.help ? tr(f.help) : undefined}
         prefix={/(amount|Balance|Cost|cost)$/.test(f.key) ? '₹' : undefined}
         multiline={f.type === 'textarea'}
         keyboardType={f.type === 'number' ? 'decimal-pad' : 'default'}
@@ -149,7 +150,7 @@ export default function EditRecord() {
         {schema.fields.map(field)}
       </Card>
       {error ? <T color={t.danger} style={{ marginBottom: 12 }}>{error}</T> : null}
-      <Button full title={id ? 'Save changes' : `Add ${schema.title.toLowerCase()}`} icon={id ? 'checkmark' : 'add'} busy={busy} onPress={save} />
+      <Button full title={id ? tr('Save changes') : `Add ${schema.title.toLowerCase()}`} icon={id ? 'checkmark' : 'add'} busy={busy} onPress={save} />
       {id ? <View style={{ marginTop: 10 }}><Button full kind="danger" icon="trash-outline" title={`Delete ${schema.title.toLowerCase()}`} onPress={remove} disabled={busy} /></View> : null}
     </Screen>
   )

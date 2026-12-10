@@ -6,6 +6,8 @@ import { ToastProvider } from '../components/ui'
 import { Sidebar } from '../components/NavBar'
 import { HIG, M3, font, useTheme, useWide } from '../lib/theme'
 import { DEMO } from '../lib/api'
+import { useEffect, useState } from 'react'
+import { loadLang, onLangChange, tr, type Lang } from '../lib/i18n'
 
 /** On a phone the demo notice is a thin strip; the sidebar carries it on a wide screen. */
 function DemoStrip() {
@@ -24,10 +26,16 @@ export default function RootLayout() {
   const t = useTheme()
   const wide = useWide()
   const [loaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold })
-  if (!loaded) return <View style={{ flex: 1, backgroundColor: t.bg }} />
+  const [lang, setLang] = useState<Lang | null>(null)
+  useEffect(() => {
+    loadLang().then(setLang)
+    return onLangChange(setLang)
+  }, [])
+  if (!loaded || !lang) return <View style={{ flex: 1, backgroundColor: t.bg }} />
   return (
     <ToastProvider>
-      <View style={{ flex: 1, backgroundColor: t.bg }}>
+      {/* Keyed by language so every screen re-renders its text after a switch in Settings. */}
+      <View key={lang} style={{ flex: 1, backgroundColor: t.bg }}>
         <StatusBar style="auto" />
         {DEMO ? <DemoStrip /> : null}
         <View style={{ flex: 1, flexDirection: 'row' }}>
@@ -61,10 +69,12 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="animal/[id]" options={{ title: '' }} />
           <Stack.Screen name="camera/[id]" options={{ title: 'Live camera' }} />
+          <Stack.Screen name="weigh" options={{ title: tr('Weigh with a tape') }} />
+          <Stack.Screen name="sale-card" options={{ title: tr('Sale card') }} />
           <Stack.Screen name="edit/[collection]" options={{ title: 'Edit', presentation: 'modal' }} />
-          <Stack.Screen name="health-check" options={{ title: 'Health check' }} />
-          <Stack.Screen name="vaccinations" options={{ title: 'Vaccinations' }} />
-          <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+          <Stack.Screen name="health-check" options={{ title: tr('Health check') }} />
+          <Stack.Screen name="vaccinations" options={{ title: tr('Vaccinations') }} />
+          <Stack.Screen name="settings" options={{ title: tr('Settings') }} />
         </Stack>
         </View>
         </View>

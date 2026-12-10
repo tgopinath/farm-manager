@@ -14,6 +14,7 @@ import { Icon, haptic } from './ios'
 import { DEMO } from '../lib/api'
 import { QuickAdd } from './QuickAdd'
 import type { IconName } from './ui'
+import { tr } from '../lib/i18n'
 
 export const TABS: { name: string; label: string; icon: IconName; active: IconName }[] = [
   { name: 'index', label: 'Overview', icon: 'grid-outline', active: 'grid' },
@@ -98,7 +99,7 @@ export function Sidebar() {
       </Pressable>
 
       <View style={{ gap: 2 }}>
-        {TABS.map((tab) => item(tab.name, tab.label, tab.icon, tab.active, () => router.navigate(tab.name === 'index' ? '/' : (`/${tab.name}` as any))))}
+        {TABS.map((tab) => item(tab.name, tr(tab.label), tab.icon, tab.active, () => router.navigate(tab.name === 'index' ? '/' : (`/${tab.name}` as any))))}
       </View>
 
       <View style={{ flex: 1 }} />
@@ -135,7 +136,7 @@ function M3NavigationBar({ state, navigateToTab }: BottomTabBarProps) {
             key={tab.name}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={tab.label}
+            accessibilityLabel={tr(tab.label)}
             {...ripple(t, true)}
             onPress={() => {
               const rt = state.routes.find((x) => x.name === tab.name)
@@ -146,7 +147,7 @@ function M3NavigationBar({ state, navigateToTab }: BottomTabBarProps) {
             <View style={{ width: 64, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? r.secondaryContainer : 'transparent' }}>
               <Ionicons name={on ? tab.active : tab.icon} size={24} color={on ? r.onSecondaryContainer : r.onSurfaceVariant} />
             </View>
-            <Text numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, letterSpacing: 0.5, color: on ? r.onSurface : r.onSurfaceVariant, ...font(on ? 700 : 500) }}>{tab.label}</Text>
+            <Text numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, letterSpacing: 0.5, color: on ? r.onSurface : r.onSurfaceVariant, ...font(on ? 700 : 500) }}>{tr(tab.label)}</Text>
           </Pressable>
         )
       })}
@@ -181,7 +182,7 @@ function IOSTabBar({ state, navigateToTab }: BottomTabBarProps) {
               key={tab.name}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
-              accessibilityLabel={tab.label}
+              accessibilityLabel={tr(tab.label)}
               onPress={() => {
                 haptic('selection')
                 const rt = state.routes.find((x) => x.name === tab.name)
@@ -190,7 +191,7 @@ function IOSTabBar({ state, navigateToTab }: BottomTabBarProps) {
               style={({ pressed }) => ({ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: 27, backgroundColor: on ? (isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)') : 'transparent', opacity: pressed ? 0.6 : 1 })}
             >
               <Icon name={on ? tab.active : tab.icon} size={22} color={on ? t.primary : t.text} />
-              <Text numberOfLines={1} style={{ fontSize: 10, lineHeight: 12, color: on ? t.primary : t.text, ...font(on ? 600 : 500) }}>{tab.label}</Text>
+              <Text numberOfLines={1} style={{ fontSize: 10, lineHeight: 12, color: on ? t.primary : t.text, ...font(on ? 600 : 500) }}>{tr(tab.label)}</Text>
             </Pressable>
           )
         })}
@@ -212,14 +213,14 @@ function PlainBottomBar({ state, navigateToTab }: BottomTabBarProps) {
             key={tab.name}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={tab.label}
+            accessibilityLabel={tr(tab.label)}
             onPress={() => { const r = state.routes.find((x) => x.name === tab.name); if (r) navigateToTab(r.key) }}
             style={{ flex: 1, alignItems: 'center', gap: 3 }}
           >
             <View style={{ paddingHorizontal: 14, paddingVertical: 3, borderRadius: 8, backgroundColor: on ? t.soft : 'transparent' }}>
               <Ionicons name={on ? tab.active : tab.icon} size={21} color={on ? t.primary : t.muted} />
             </View>
-            <Text style={{ fontSize: 11, color: on ? t.primary : t.muted, ...font(on ? 600 : 500) }}>{tab.label}</Text>
+            <Text style={{ fontSize: 11, color: on ? t.primary : t.muted, ...font(on ? 600 : 500) }}>{tr(tab.label)}</Text>
           </Pressable>
         )
       })}
