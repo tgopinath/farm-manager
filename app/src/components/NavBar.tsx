@@ -29,7 +29,7 @@ const web = Platform.OS === 'web'
 /** Which sidebar item a path belongs to, so detail pages keep their section lit. */
 function sectionOf(path: string) {
   if (path === '/' || path.startsWith('/vaccinations')) return 'index'
-  if (path.startsWith('/animal')) return 'animals'
+  if (/^\/(animal|breeding|birth|family|milk|weights|weigh|sale-card|ask-vet)/.test(path)) return 'animals'
   if (path.startsWith('/camera') || path.startsWith('/health-check')) return 'cameras'
   if (path.startsWith('/money')) return 'money'
   if (path.startsWith('/stock')) return 'stock'
@@ -78,7 +78,7 @@ export function Sidebar() {
         </View>
         <View>
           <Text style={{ fontSize: 14.5, color: t.text, ...font(600) }}>Farm Manager</Text>
-          <Text style={{ fontSize: 12, color: t.muted, ...font(400) }}>{DEMO ? 'Sample farm' : 'My farm'}</Text>
+          <Text style={{ fontSize: 12, color: t.muted, ...font(400) }}>{DEMO ? tr('Sample farm') : tr('My farm')}</Text>
         </View>
       </View>
 
@@ -95,7 +95,7 @@ export function Sidebar() {
         }}
       >
         <Ionicons name="add" size={18} color={t.primaryText} />
-        <Text style={{ color: t.primaryText, fontSize: 14, ...font(600) }}>Add record</Text>
+        <Text style={{ color: t.primaryText, fontSize: 14, ...font(600) }}>{tr('Add record')}</Text>
       </Pressable>
 
       <View style={{ gap: 2 }}>
@@ -105,11 +105,11 @@ export function Sidebar() {
       <View style={{ flex: 1 }} />
       {DEMO ? (
         <View style={{ borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, marginBottom: 8 }}>
-          <Text style={{ color: t.text, fontSize: 12.5, ...font(600) }}>Demo data</Text>
-          <Text style={{ color: t.muted, fontSize: 12, lineHeight: 17, ...font(400) }}>Changes stay in this browser.</Text>
+          <Text style={{ color: t.text, fontSize: 12.5, ...font(600) }}>{tr('Demo data')}</Text>
+          <Text style={{ color: t.muted, fontSize: 12, lineHeight: 17, ...font(400) }}>{tr('Changes stay in this browser.')}</Text>
         </View>
       ) : null}
-      {item('settings', 'Settings', 'settings-outline', 'settings', () => router.navigate('/settings'))}
+      {item('settings', tr('Settings'), 'settings-outline', 'settings', () => router.navigate('/settings'))}
       <QuickAdd open={adding} onClose={() => setAdding(false)} />
     </View>
   )

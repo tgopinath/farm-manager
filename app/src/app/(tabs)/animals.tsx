@@ -27,17 +27,20 @@ export default function Animals() {
   const [species, setSpecies] = useState<string>(params.species ?? 'all')
   const [query, setQuery] = useState('')
   const [showGone, setShowGone] = useState(false)
+  const [saleOnly, setSaleOnly] = useState(false)
   const { data, error, loading, refresh } = useCollection('animals')
 
   const live = data.filter((a) => !gone(a))
   const counts = useMemo(() => Object.fromEntries(SPECIES.map((s) => [s.key, live.filter((a) => a.species === s.key).reduce((n, a) => n + head(a), 0)])), [live])
   const total = live.reduce((n, a) => n + head(a), 0)
   const sick = live.filter((a) => a.status === 'sick').length
+  const forSale = live.filter((a) => a.forSale).length
 
   const q = query.trim().toLowerCase()
   const shown = data
     .filter((a) => species === 'all' || a.species === species)
     .filter((a) => showGone || !gone(a))
+    .filter((a) => !saleOnly || (a.forSale && !gone(a)))
     .filter((a) => !q || [a.name, a.tag, a.breed].some((v) => String(v ?? '').toLowerCase().includes(q)))
     .sort((a, b) => Number(b.status === 'sick') - Number(a.status === 'sick') || String(a.name ?? '').localeCompare(String(b.name ?? '')))
 
@@ -49,7 +52,7 @@ export default function Animals() {
   return (
     <Screen
       title={tr('Animals')}
-      subtitle={`${total} head across ${live.length} records${sick ? `, ${sick} sick` : ''}`}
+      subtitle={tr('{total} head in {n} records', { total, n: live.length }) + (sick ? `, ${tr('{n} sick', { n: sick })}` : '')}
       refreshing={loading}
       onRefresh={refresh}
       action={wide ? <Button title={tr('Add animal')} icon="add" onPress={add} /> : null}
@@ -57,13 +60,20 @@ export default function Animals() {
     >
       {error ? <ErrorBox message={error} onRetry={refresh} /> : null}
 
+      {/* Herd records that span animals: breeding, milk and growth. */}
+      <Row gap={8} style={{ marginBottom: 14 }}>
+        <Button small kind="secondary" icon="heart-outline" title={tr('Breeding')} onPress={() => router.push('/breeding')} />
+        <Button small kind="secondary" icon="water-outline" title={tr('Milk')} onPress={() => router.push('/milk')} />
+        <Button small kind="secondary" icon="trending-up-outline" title={tr('Weight gain')} onPress={() => router.push('/weights')} />
+      </Row>
+
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: 10, marginBottom: 14, alignItems: wide ? 'center' : 'stretch', justifyContent: 'space-between' }}>
         <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: t.card, borderWidth: 1, borderColor: t.strong, borderRadius: 8, paddingHorizontal: 10, width: wide ? 300 : undefined }, Platform.OS === 'web' ? { boxShadow: `0 1px 2px ${t.shadow}` } as any : null]}>
           <Ionicons name="search" size={16} color={t.faint} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search name, tag or breed"
+            placeholder={tr('Search name, tag or breed')}
             placeholderTextColor={t.faint}
             style={[{ flex: 1, paddingVertical: 9, fontSize: 14, color: t.text, ...font(400) }, Platform.OS === 'web' ? { outlineStyle: 'none' } as any : null]}
           />
@@ -71,17 +81,18 @@ export default function Animals() {
         <Row gap={6}>
           <Chip label={tr('All')} active={species === 'all'} count={total} onPress={() => setSpecies('all')} />
           {SPECIES.map((s) => <Chip key={s.key} lead={<SpeciesIcon species={s.key} size={15} />} label={tr(s.label)} count={counts[s.key]} active={species === s.key} onPress={() => setSpecies(s.key)} />)}
+          {forSale || saleOnly ? <Chip label={tr('For sale')} count={forSale} active={saleOnly} onPress={() => setSaleOnly(!saleOnly)} /> : null}
         </Row>
       </View>
 
       {!loading && shown.length === 0 ? (
-        <Empty icon="paw-outline" title={q ? tr('No match') : tr('No animals yet')} detail={q ? `Nothing matches “${query}”.` : tr('Add each goat or cow, or a whole flock of chickens with a head count.')} action={!q ? <Button title={tr('Add animal')} icon="add" onPress={add} /> : null} />
+        <Empty icon="paw-outline" title={q ? tr('No match') : tr('No animals yet')} detail={q ? tr('Nothing matches “{q}”.', { q: query }) : tr('Add each goat or cow, or a whole flock of chickens with a head count.')} action={!q ? <Button title={tr('Add animal')} icon="add" onPress={add} /> : null} />
       ) : (
         <List>
           {wide ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: t.bg }}>
               <View style={{ width: 32 }} />
-              {th('Name')}{th('Tag', COLS.tag)}{th('Breed', COLS.breed)}{th('Sex', COLS.sex)}{th('Head', COLS.head, true)}{th('Status', COLS.status)}
+              {th(tr('Name'))}{th(tr('Tag'), COLS.tag)}{th(tr('Breed'), COLS.breed)}{th(tr('Sex'), COLS.sex)}{th(tr('Head'), COLS.head, true)}{th(tr('Status'), COLS.status)}
             </View>
           ) : null}
           {shown.map((a) => {
@@ -92,21 +103,22 @@ export default function Animals() {
                   <SpeciesIcon species={a.species} size={17} boxed={32} />
                   {wide ? (
                     <>
-                      <T weight={500} numberOfLines={1} style={{ flex: 1 }}>{a.name || 'Unnamed'}</T>
+                      <T weight={500} numberOfLines={1} style={{ flex: 1 }}>{a.name || tr('Unnamed')}</T>
                       <T muted style={{ width: COLS.tag }}>{a.tag ? `#${a.tag}` : '—'}</T>
                       <T muted numberOfLines={1} style={{ width: COLS.breed }}>{a.breed || '—'}</T>
                       <T muted style={{ width: COLS.sex }}>{SEX[a.sex] ? tr(SEX[a.sex]) : '—'}</T>
                       <T num weight={500} style={{ width: COLS.head, textAlign: 'right' }}>{head(a)}</T>
-                      <View style={{ width: COLS.status, paddingLeft: 12 }}><Badge label={tr(st.label)} tone={st.tone} dot /></View>
+                      <View style={{ width: COLS.status, paddingLeft: 12 }}><Badge label={a.forSale && !gone(a) ? tr('For sale') : tr(st.label)} tone={a.forSale && !gone(a) && a.status === 'healthy' ? 'info' : st.tone} dot /></View>
                     </>
                   ) : (
                     <>
                       <View style={{ flex: 1, minWidth: 0 }}>
-                        <T weight={500} numberOfLines={1}>{a.name || a.tag || 'Unnamed'}</T>
+                        <T weight={500} numberOfLines={1}>{a.name || a.tag || tr('Unnamed')}</T>
                         <T muted size={12.5} numberOfLines={1}>
-                          {[head(a) > 1 ? `${head(a)} head` : null, a.tag && `#${a.tag}`, a.breed, SEX[a.sex] && tr(SEX[a.sex])].filter(Boolean).join(', ') || tr(speciesOf(a.species)?.one ?? '')}
+                          {[head(a) > 1 ? tr('{n} head', { n: head(a) }) : null, a.tag && `#${a.tag}`, a.breed, SEX[a.sex] && tr(SEX[a.sex])].filter(Boolean).join(', ') || tr(speciesOf(a.species)?.one ?? '')}
                         </T>
                       </View>
+                      {a.forSale && !gone(a) ? <Badge label={tr('For sale')} tone="info" /> : null}
                       <Badge label={tr(st.label)} tone={st.tone} dot />
                     </>
                   )}

@@ -94,13 +94,15 @@ flowchart TD
 
 ## Data flow and state
 
-Every screen loads through `useLoader` in `hooks.ts`, which refetches whenever the screen comes into focus, so an edit on one screen shows up on the next. There is no client-side cache or sync queue: in full mode the server is the single source of truth, and in demo mode localStorage is. Records are plain JSON documents in eight collections: animals, health, vaccinations, transactions, accounts, inventory, maintenance and cameras.
+Every screen loads through `useLoader` in `hooks.ts`, which refetches whenever the screen comes into focus, so an edit on one screen shows up on the next. In full mode the server is the source of truth, and `lib/offline.ts` keeps a copy of every list on the device plus an outbox of changes made without a connection (see Offline below). In demo mode localStorage is the store. Records are plain JSON documents in ten collections: animals, health, vaccinations, transactions, accounts, inventory, maintenance, cameras, breeding and milk. Animals carry `sireId` and `damId` for the family tree.
 
 | State | Where it lives |
 |---|---|
 | Farm records (full) | Server memory, written through to Catalyst `farm_records` (collection, rec_id, data) or `server/data/db.json` |
 | Farm records (demo) | localStorage key `farm.demo.v2` in the browser. On phones there is no localStorage, so it is kept in memory until the app closes |
 | Server address, access key | AsyncStorage keys `farm.serverUrl`, `farm.accessKey` |
+| Offline copy and outbox (full) | AsyncStorage keys `farm.cache.v1` (last list of each collection) and `farm.outbox.v1` (changes waiting to send) |
+| Language | AsyncStorage key `farm.lang`: `en`, `ta` or `hi` |
 | Reminders on the phone | Local notifications from expo-notifications, rebuilt on every dashboard load |
 | Dashboard numbers | Not stored. Worked out on each request by `summary.js` |
 
@@ -199,6 +201,9 @@ _Feed items become "feed" reminders; medicine, equipment and produce become "sto
 | `lib/summary.js` | Dashboard figures, account balances, stock levels, maintenance due dates, ranked reminders. Identical to the server copy |
 | `lib/hooks.ts` | Load on focus; the summary loader also schedules notifications |
 | `lib/notify.ts` | 8 am local notifications on due dates and a next-morning digest of urgent items |
+| `lib/offline.ts` | Device copy of each collection, outbox of offline changes, ordered replay and temporary-id swap |
+| `lib/breeding.ts`, `family.ts`, `milk.ts`, `weight.ts`, `listing.ts` | Pure helpers for due dates, pedigree and kinship, milk totals and trend, weight gain, and the self-contained listing link; tested in `*.test.ts` |
+| `lib/i18n.ts` | English, Tamil and Hindi strings, and patterns that translate reminder text |
 | `lib/schema.ts` | Field lists for every record type, so one form adds and edits all of them |
 | `lib/theme.ts` | Slate and indigo palette, light and dark, the `M3` and `HIG` flags and their colour roles, Inter or San Francisco |
 | `components/ui.tsx` | Shared building blocks that change shape per platform: cards, lists, buttons, chips, sheets, FAB, toast |
@@ -208,6 +213,7 @@ _Feed items become "feed" reminders; medicine, equipment and produce become "sto
 | `server/src/store.js` | In-memory collections with write-through to Catalyst or a JSON file |
 | `server/src/catalyst.js` | Catalyst Data Store REST calls, OAuth refresh-token exchange, pagination |
 | `server/src/diagnose.js` | Prompt, Zod schema and Claude call for the photo check |
+| `server/src/ask.js` | Prompt, Zod schema and Claude call for symptom questions in words (`POST /api/ask`), answered in English, Tamil or Hindi |
 
 ## Platforms
 
@@ -236,7 +242,7 @@ Server access is guarded by an optional shared passphrase, `FARM_ACCESS_KEY`, wh
 
 ## Offline, performance, privacy and accessibility
 
-**Offline.** The demo build works fully offline after the first load because everything is in the browser. The full build has no offline queue: if the server cannot be reached, screens show an error with a Retry button. There is no service worker in the source.
+**Offline.** The demo build works fully offline after the first load because everything is in the browser. In the full build, `api.ts` keeps each list the server sends (`offline.ts`). When a request gets no answer at all, screens read that copy and the Overview is worked out on the device with the same `summary.js`. Adds, edits and deletes go into an outbox and are replayed in order once the server answers again (on the next request, the browser's `online` event, or every 30 seconds while anything waits). A record added offline gets a temporary `local-` id; when the server gives it a real one, waiting changes and cached rows that point at it are rewritten. A change the server rejects (say, a record deleted elsewhere) is dropped and reported; a wrong key or a server error stops the replay until next time. Conflicts are last write wins. On the web, `public/sw.js` is a network-first service worker, so the app shell opens without a connection; API calls are never cached by it. The AI checks need a connection.
 
 **Performance.** The farm is small by design (thousands of rows), so the server keeps it all in memory and the summary is recomputed on each request. File writes are debounced by 50 ms. Photos are sent at half quality, and the API accepts bodies up to 15 MB.
 
@@ -269,8 +275,9 @@ Tests: `cd server && npm test` covers livestock counts, monthly totals, balances
 
 - The full server mode is not hosted anywhere yet. The Catalyst project and AppSail deploy, and an Anthropic key on a server, are still to do, so the public app is the demo only and the AI check is off in it.
 - The APK and iOS build are demo builds too. On phones the demo farm lives in memory, so changes are lost when the app closes.
-- No offline queue or conflict handling in full mode. Two phones writing the same record at once: the last write wins.
-- Access is one shared passphrase, not per-person accounts.
+- Offline sync has no conflict handling beyond last write wins, and a phone only has offline copies of lists it has opened (plus what the Overview needs).
+- Access is one shared passphrase, not per-person accounts. Per-person invites and roles need user identity on the server first.
+- Reminder text is built in English by `summary.js` and translated on the phone by pattern (`trText` in `i18n.ts`); a new reminder wording needs a new pattern.
 - The low-stock thresholds differ a little by screen: reminders use 5 days, the Overview feed meter turns red at 3 and amber at 7, and the Stock tab turns red at 2. Worth unifying.
 - Browsers and WebViews cannot play RTSP; such cameras need a gateway like go2rtc or MediaMTX. Camera AI checks only work when the server can reach the camera.
 - The iOS build targets the Simulator only; a device build needs an Apple developer account (EAS is documented in the README).

@@ -37,7 +37,8 @@ function seed(): DB {
     animals: [
       lakshmi, raja, gauri,
       r({ species: 'goat', name: 'Kid group', breed: 'Mixed', sex: 'mixed', status: 'healthy', count: 9 }),
-      r({ species: 'cow', name: 'Nandi', tag: 'C-02', breed: 'Sahiwal', sex: 'male', status: 'healthy', count: 1 }),
+      r({ id: 'nandi', species: 'cow', name: 'Nandi', tag: 'C-02', breed: 'Sahiwal', sex: 'male', status: 'healthy', count: 1 }),
+      ...extraAnimals(r),
       r({ species: 'chicken', name: 'Layer flock A', breed: 'BV-380', sex: 'female', status: 'healthy', count: 120 }),
       r({ species: 'chicken', name: 'Country chickens', breed: 'Kadaknath', sex: 'mixed', status: 'healthy', count: 35 }),
     ],
@@ -66,9 +67,53 @@ function seed(): DB {
       tx('expense', 2300, 'Electricity', -6, sbi.id), tx('expense', 900, 'Medicine', -4, cash.id),
       tx('expense', 14500, 'Feed', -35, sbi.id), tx('income', 15800, 'Milk', -36, sbi.id, 'cow'),
     ],
-    health: [r({ animalId: raja.id, date: day(-2), kind: 'vet', summary: 'Vet visit: mild respiratory infection. Oxytetracycline for 5 days.', cost: 600 })],
+    health: [r({ animalId: raja.id, date: day(-2), kind: 'vet', summary: 'Vet visit: mild respiratory infection. Oxytetracycline for 5 days.', cost: 600 }), ...weighings(r)],
+    breeding: breedingSeed(r),
+    milk: milkSeed(r),
     cameras: [r({ name: 'Goat shed', kind: 'hls', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8', location: 'Shed A (demo stream)' })],
   }
+}
+
+type Make = (data: Record<string, any>) => Rec
+
+/** Family links for the sample herd: Lakshmi's earlier kids by Raja, and Gauri's calf by Nandi. */
+function extraAnimals(r: Make): Rec[] {
+  return [
+    r({ id: 'meena', species: 'goat', name: 'Meena', tag: 'G-021', breed: 'Boer cross', sex: 'female', status: 'healthy', birthDate: day(-210), weightKg: 24, count: 1, damId: 'lakshmi', sireId: 'raja' }),
+    r({ id: 'veeran', species: 'goat', name: 'Veeran', tag: 'G-022', breed: 'Boer cross', sex: 'male', status: 'healthy', birthDate: day(-210), weightKg: 27, count: 1, damId: 'lakshmi', sireId: 'raja' }),
+    r({ id: 'kamadhenu', species: 'cow', name: 'Kamadhenu', tag: 'C-03', breed: 'Gir', sex: 'female', status: 'healthy', birthDate: day(-400), weightKg: 190, count: 1, damId: 'gauri', sireId: 'nandi' }),
+  ]
+}
+
+/** Monthly weighings, so the weight-gain report has something to show. */
+function weighings(r: Make): Rec[] {
+  const w = (animalId: string, d: number, kg: number) => r({ animalId, date: day(d), kind: 'weight', weightKg: kg, summary: `${kg} kg on a scale` })
+  return [
+    w('meena', -90, 15.5), w('meena', -60, 18.4), w('meena', -30, 21.3), w('meena', -2, 24),
+    w('veeran', -90, 17), w('veeran', -60, 20.6), w('veeran', -30, 24.1), w('veeran', -2, 27),
+    w('raja', -60, 54), w('raja', -2, 52),
+    w('lakshmi', -45, 34), w('lakshmi', -5, 38),
+  ]
+}
+
+function breedingSeed(r: Make): Rec[] {
+  return [
+    r({ damId: 'lakshmi', sireId: 'raja', matingDate: day(-145), outcome: 'pregnant' }), // due in 5 days
+    r({ damId: 'lakshmi', sireId: 'raja', matingDate: day(-360), outcome: 'born', birthDate: day(-210), born: 2, offspringIds: ['meena', 'veeran'] }),
+    r({ damId: 'gauri', sireId: 'nandi', matingDate: day(-60), outcome: 'mated' }),
+  ]
+}
+
+/** Two weeks of milk from Gauri, easing off a little this week. */
+function milkSeed(r: Make): Rec[] {
+  const out: Rec[] = []
+  for (let i = 13; i >= 0; i--) {
+    const m = Math.round((6.2 - (i < 7 ? 0.3 : 0) + ((i * 7) % 5) * 0.1) * 10) / 10
+    const e = Math.round((m - 1.1) * 10) / 10
+    if (i === 0) continue // today's milking is left for you to enter
+    out.push(r({ animalId: 'gauri', date: day(-i), morningL: m, eveningL: e }))
+  }
+  return out
 }
 
 function read(): string | undefined {
@@ -85,6 +130,23 @@ function load(): DB {
   if (db) return db
   try { db = JSON.parse(read() ?? '') } catch { db = null }
   if (!db) { db = seed(); write() }
+  if (!db.breeding) {
+    // A sample farm saved before breeding and milk existed: add the new sample records, keep the farmer's changes.
+    const fresh = seed()
+    const have = new Set((db.animals ?? []).map((a) => a.id))
+    if (have.has('lakshmi') && have.has('gauri')) {
+      db.animals = [...db.animals, ...fresh.animals.filter((a) => ['meena', 'veeran', 'kamadhenu'].includes(a.id) && !have.has(a.id))]
+      db.animals = db.animals.map((a) => (a.name === 'Nandi' && !have.has('nandi') ? { ...a, id: 'nandi' } : a))
+      const fresh_ = (rs: Rec[]) => rs.map((x) => ({ ...x, id: uid() }))
+      db.health = [...(db.health ?? []), ...fresh_(fresh.health.filter((h) => h.kind === 'weight'))]
+      db.breeding = fresh_(fresh.breeding)
+      db.milk = fresh_(fresh.milk)
+    } else {
+      db.breeding = []
+      db.milk = []
+    }
+    write()
+  }
   return db
 }
 

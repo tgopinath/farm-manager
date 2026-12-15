@@ -2,14 +2,26 @@ import { useEffect, useMemo, useState } from 'react'
 import { Linking, Platform, Share, View } from 'react-native'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import Constants from 'expo-constants'
 import qrcode from 'qrcode-generator'
-import { Button, Card, Chip, Empty, Input, Row, Screen, SpeciesIcon, T } from '../components/ui'
+import { Badge, Button, Card, Chip, Empty, Input, Row, Screen, SpeciesIcon, T, useToast } from '../components/ui'
+import { api } from '../lib/api'
 import { useCollection } from '../lib/hooks'
-import { getLang, tr, type Lang } from '../lib/i18n'
-import { speciesOf, useTheme } from '../lib/theme'
+import { getLang, LANGS, tr, type Lang } from '../lib/i18n'
+import { listingUrl, type Listing } from '../lib/listing'
+import { speciesOf, today, useTheme } from '../lib/theme'
 import { dailyGainGrams, weightHistory } from '../lib/weight'
 
 const SELLER_KEY = 'farm.seller'
+
+/** Where a listing link opens: this web app itself, or the public web app from a phone. */
+function siteOrigin() {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const base = (Constants.expoConfig?.experiments as { baseUrl?: string } | undefined)?.baseUrl ?? ''
+    return window.location.origin + base
+  }
+  return process.env.EXPO_PUBLIC_SITE_URL || 'https://farm-manager-lemon.vercel.app'
+}
 
 /** Shared cards are read later, so dates are written out in full, never "Today". */
 const fullDate = (iso?: string) => {
@@ -55,26 +67,31 @@ function QR({ text, size = 168 }: { text: string; size?: number }) {
  */
 export default function SaleCard() {
   const t = useTheme()
+  const toast = useToast()
   const { animalId } = useLocalSearchParams<{ animalId: string }>()
   const animals = useCollection('animals')
   const health = useCollection('health')
   const vacc = useCollection('vaccinations')
   const [lang, setLang] = useState<Lang>(getLang())
-  const [price, setPrice] = useState('')
+  const [typedPrice, setPrice] = useState<string | null>(null)
   const [seller, setSeller] = useState('')
   const [phone, setPhone] = useState('')
+  const [place, setPlace] = useState('')
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     AsyncStorage.getItem(SELLER_KEY).then((v) => {
       if (!v) return
-      try { const s = JSON.parse(v); setSeller(s.name ?? ''); setPhone(s.phone ?? '') } catch {}
-    }).catch(() => {})
+      try { const s = JSON.parse(v); setSeller(s.name ?? ''); setPhone(s.phone ?? ''); setPlace(s.place ?? '') } catch {}
+    }).catch(() => {}).finally(() => setLoaded(true))
   }, [])
   useEffect(() => {
-    AsyncStorage.setItem(SELLER_KEY, JSON.stringify({ name: seller, phone })).catch(() => {})
-  }, [seller, phone])
+    if (loaded) AsyncStorage.setItem(SELLER_KEY, JSON.stringify({ name: seller, phone, place })).catch(() => {})
+  }, [seller, phone, place, loaded])
 
   const a = animals.data.find((x) => x.id === animalId)
+  // Start from the price saved when the animal was marked for sale.
+  const price = typedPrice ?? (a?.askingPrice ? String(a.askingPrice) : '')
   if (!a) return <Screen>{animals.loading ? null : <Empty icon="paw-outline" title={tr('No match')} />}</Screen>
 
   const L = (en: string, vars?: Record<string, string | number>) => tr(en, vars, lang)
@@ -95,6 +112,14 @@ export default function SaleCard() {
     [L('Age'), ageText(a.birthDate, lang)], [L('Weight'), a.weightKg ? `${a.weightKg} kg` : null], [L('Tag'), a.tag ? `#${a.tag}` : null],
   ]
 
+  // The listing link carries the card's details itself, so buyers can open it without the app or an account.
+  const listing: Listing = {
+    v: 1, name, species: a.species, breed: a.breed, sex: a.sex, birthDate: a.birthDate, weightKg: Number(a.weightKg) || undefined,
+    weights: weights.slice(-4).map((w) => [w.date, w.kg]), vaccines: given.slice(0, 6).map((v) => [v.vaccine, v.givenDate]),
+    lastCheck: lastCheck?.date, price: Number(price) || undefined, seller, phone, place, lang, at: today(),
+  }
+  const link = listingUrl(listing, siteOrigin())
+
   // The same details as plain text, for WhatsApp and inside the QR code.
   const message = [
     `${L('For sale')}: ${name}${sp ? ` (${L(sp.one)})` : ''}`,
@@ -103,7 +128,8 @@ export default function SaleCard() {
     `${L('Vaccines given')}: ${given.length ? given.slice(0, 6).map((v) => `${v.vaccine} ${fullDate(v.givenDate)}`).join(', ') : L('None recorded')}`,
     lastCheck ? `${L('Last health check')}: ${fullDate(lastCheck.date)}` : null,
     price ? `${L('Asking price')}: ₹${Number(price).toLocaleString('en-IN')}` : null,
-    seller || phone ? `${L('Seller')}: ${[seller, phone].filter(Boolean).join(', ')}` : null,
+    seller || phone || place ? `${L('Seller')}: ${[seller, place, phone].filter(Boolean).join(', ')}` : null,
+    `${L('See the full record')}: ${link}`,
   ].filter(Boolean).join('\n')
 
   // The QR code carries a shorter version: long text makes a dense code that cheap phone cameras can't read.
@@ -115,8 +141,21 @@ export default function SaleCard() {
     phone ? `Call ${phone}` : null,
   ].filter(Boolean).join('\n')
 
+  const forSale = !!a.forSale
+  async function markForSale(on: boolean) {
+    await api.update('animals', a!.id, on ? { forSale: true, askingPrice: Number(price) || '' } : { forSale: false })
+    animals.refresh()
+    toast(on ? tr('{name} is marked for sale', { name }) : tr('{name} is no longer for sale', { name }))
+  }
+
   async function share() {
     try { await Share.share({ message }) } catch {}
+  }
+  async function copyLink() {
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+      try { await navigator.clipboard.writeText(link); toast(tr('Link copied')); return } catch {}
+    }
+    try { await Share.share({ message: link }) } catch {}
   }
   function whatsapp() {
     const url = `https://wa.me/?text=${encodeURIComponent(message)}`
@@ -129,16 +168,31 @@ export default function SaleCard() {
       <Stack.Screen options={{ title: tr('Sale card') }} />
       <T muted size={13} style={{ marginBottom: 12 }}>{tr('Show this card at the shandy, or share it. Buyers trust a written record.')}</T>
 
+      <Card style={{ marginBottom: 14, gap: 8 }}>
+        <Row style={{ justifyContent: 'space-between' }} wrap={false}>
+          <View style={{ flex: 1 }}>
+            <T weight={600}>{forSale ? tr('Marked for sale') : tr('Not marked for sale')}</T>
+            <T muted size={12.5}>{tr('Animals for sale are listed under For sale on the Animals page.')}</T>
+          </View>
+          {forSale ? <Badge label={tr('For sale')} tone="info" /> : null}
+        </Row>
+        <View style={{ alignItems: 'flex-start' }}>
+          {forSale
+            ? <Button small kind="secondary" icon="close" title={tr('Take off sale')} onPress={() => markForSale(false)} />
+            : <Button small icon="pricetag-outline" title={tr('Mark for sale')} onPress={() => markForSale(true)} />}
+        </View>
+      </Card>
+
       <T size={13.5} weight={500} style={{ marginBottom: 6 }}>{tr('Card language')}</T>
       <Row gap={6} style={{ marginBottom: 12 }}>
-        <Chip label="தமிழ்" active={lang === 'ta'} onPress={() => setLang('ta')} />
-        <Chip label="English" active={lang === 'en'} onPress={() => setLang('en')} />
+        {LANGS.map((x) => <Chip key={x.key} label={x.label} active={lang === x.key} onPress={() => setLang(x.key)} />)}
       </Row>
       <Input label={`${tr('Asking price')} (₹)`} value={price} onChangeText={(v) => setPrice(v.replace(/[^0-9]/g, ''))} keyboardType="number-pad" placeholder="18000" />
       <Row gap={10} wrap={false} align="flex-start">
         <View style={{ flex: 1 }}><Input label={tr('Seller name')} value={seller} onChangeText={setSeller} /></View>
         <View style={{ flex: 1 }}><Input label={tr('Phone')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" /></View>
       </Row>
+      <Input label={tr('Village or town')} value={place} onChangeText={setPlace} />
 
       <Card style={{ gap: 14, marginBottom: 16, borderWidth: 2, borderColor: t.primary }}>
         <Row gap={12} wrap={false} align="flex-start">
@@ -185,7 +239,9 @@ export default function SaleCard() {
       <Row gap={10}>
         <Button icon="logo-whatsapp" title={tr('Share on WhatsApp')} onPress={whatsapp} />
         <Button kind="secondary" icon="share-outline" title={tr('Share')} onPress={share} />
+        <Button kind="secondary" icon="link-outline" title={tr('Copy link')} onPress={copyLink} />
       </Row>
+      <T muted size={12} style={{ marginTop: 10 }}>{tr('The link opens a listing page with these details. Anyone with the link can see them, including your phone number.')}</T>
     </Screen>
   )
 }

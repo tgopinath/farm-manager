@@ -10,11 +10,11 @@ import { QuickAdd } from '../../components/QuickAdd'
 import { useCollection, useSummary } from '../../lib/hooks'
 import { api, type Rec, type Reminder } from '../../lib/api'
 import { compactMoney, money, SPECIES, today, useTheme, useWide } from '../../lib/theme'
-import { tr } from '../../lib/i18n'
+import { dateLocale, tr, trText } from '../../lib/i18n'
 
 const KIND: Record<Reminder['kind'], IconName> = {
   vaccination: 'medkit-outline', feed: 'leaf-outline', stock: 'cube-outline',
-  balance: 'wallet-outline', maintenance: 'construct-outline', health: 'pulse-outline',
+  balance: 'wallet-outline', maintenance: 'construct-outline', health: 'pulse-outline', birth: 'heart-outline',
 }
 
 const LEVEL: Record<Reminder['level'], { tone: Tone; label: string }> = {
@@ -40,10 +40,11 @@ function TaskRow({ r, onResolve }: { r: Reminder; onResolve: (r: Reminder) => Pr
 
   const action: { title: string; icon: IconName; run: () => void } =
     r.kind === 'vaccination' ? { title: tr('Mark given'), icon: 'checkmark', run: resolve }
-      : r.kind === 'maintenance' ? { title: 'Mark done', icon: 'checkmark', run: resolve }
-        : r.kind === 'balance' ? { title: 'Add income', icon: 'add', run: () => router.push({ pathname: '/edit/[collection]', params: { collection: 'transactions', type: 'income', accountId: r.ref.id } }) }
-          : r.kind === 'health' ? { title: 'View animal', icon: 'open-outline', run: () => router.push(`/animal/${r.ref.id}`) }
-            : { title: 'Restock', icon: 'add', run: () => router.push({ pathname: '/edit/[collection]', params: { collection: 'inventory', id: r.ref.id } }) }
+      : r.kind === 'maintenance' ? { title: tr('Mark done'), icon: 'checkmark', run: resolve }
+        : r.kind === 'birth' ? { title: tr('Record birth'), icon: 'add', run: () => router.push({ pathname: '/birth', params: { breedingId: r.ref.id } }) }
+        : r.kind === 'balance' ? { title: tr('Add income'), icon: 'add', run: () => router.push({ pathname: '/edit/[collection]', params: { collection: 'transactions', type: 'income', accountId: r.ref.id } }) }
+          : r.kind === 'health' ? { title: tr('View animal'), icon: 'open-outline', run: () => router.push(`/animal/${r.ref.id}`) }
+            : { title: tr('Restock'), icon: 'add', run: () => router.push({ pathname: '/edit/[collection]', params: { collection: 'inventory', id: r.ref.id } }) }
 
   const button = <Button small kind={r.level === 'overdue' ? 'primary' : 'secondary'} title={action.title} icon={action.icon} busy={busy} onPress={action.run} />
 
@@ -52,10 +53,10 @@ function TaskRow({ r, onResolve }: { r: Reminder; onResolve: (r: Reminder) => Pr
       <View style={{ flexDirection: 'row', alignItems: wide ? 'center' : 'flex-start', gap: 12, paddingVertical: 12, paddingHorizontal: 16 }}>
         <IconTile icon={KIND[r.kind]} color={tint} size={34} />
         <View style={{ flex: 1, gap: 4 }}>
-          <T weight={500} size={14}>{r.title}</T>
+          <T weight={500} size={14}>{trText(r.title)}</T>
           <Row gap={8}>
             <Badge label={tr(level.label)} tone={level.tone} />
-            <T muted size={12.5}>{r.detail}</T>
+            <T muted size={12.5}>{trText(r.detail)}</T>
           </Row>
           {!wide ? <View style={{ marginTop: 6 }}>{button}</View> : null}
         </View>
@@ -100,7 +101,7 @@ export default function Overview() {
 
   const tasks = (s?.reminders ?? []).filter((r) => !hidden.has(`${r.ref.collection}/${r.ref.id}`))
   const urgent = tasks.filter((r) => r.level !== 'due').length
-  const date = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const date = new Date().toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
   const feeds = inventory.data
     .filter((i) => i.category === 'feed' && Number(i.dailyUse) > 0)
@@ -131,23 +132,23 @@ export default function Overview() {
       {error ? <ErrorBox message={error} onRetry={refresh} /> : null}
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
-        <Stat icon={kpi('paw-outline')} label={tr('Livestock')} value={head} hint={sick ? `${sick} sick` : tr('All healthy')} tone={sick ? 'danger' : 'ok'} onPress={() => router.push('/animals')} />
+        <Stat icon={kpi('paw-outline')} label={tr('Livestock')} value={head} hint={sick ? tr('{n} sick', { n: sick }) : tr('All healthy')} tone={sick ? 'danger' : 'ok'} onPress={() => router.push('/animals')} />
         <Stat icon={kpi('trending-up-outline')} label={tr('Net this month')} value={<T display size={24} num color={net >= 0 ? t.text : t.expense}>{net < 0 ? '−' : ''}{money(Math.abs(net))}</T>} hint={`${compactMoney(income)} in, ${compactMoney(expense)} out`} onPress={() => router.push('/money')} />
-        <Stat icon={kpi('wallet-outline')} label={tr('Balance')} value={compactMoney(s?.totalBalance ?? 0)} hint={low.length ? `${low[0].name} below minimum` : 'Above all minimums'} tone={low.length ? 'danger' : 'ok'} onPress={() => router.push('/money')} />
-        <Stat icon={kpi('leaf-outline')} label={tr('Feed left')} value={feeds.length ? `${feeds[0].days} days` : '—'} hint={feeds.length ? `${feeds[0].name} runs out first` : 'Add daily use to track'} tone={feeds.length && feeds[0].days <= 5 ? 'warn' : undefined} onPress={() => router.push('/stock')} />
+        <Stat icon={kpi('wallet-outline')} label={tr('Balance')} value={compactMoney(s?.totalBalance ?? 0)} hint={low.length ? tr('{name} below minimum', { name: low[0].name }) : tr('Above all minimums')} tone={low.length ? 'danger' : 'ok'} onPress={() => router.push('/money')} />
+        <Stat icon={kpi('leaf-outline')} label={tr('Feed left')} value={feeds.length ? tr('{n} days', { n: feeds[0].days }) : '—'} hint={feeds.length ? tr('{name} runs out first', { name: feeds[0].name }) : tr('Add daily use to track')} tone={feeds.length && feeds[0].days <= 5 ? 'warn' : undefined} onPress={() => router.push('/stock')} />
       </View>
 
       <Columns>
         <View>
           <Panel
             title={tr('Needs attention')}
-            subtitle={!s ? undefined : tasks.length === 0 ? tr('Nothing to do today') : urgent ? `${urgent} to act on now, ${tasks.length - urgent} this week` : `${tasks.length} coming up this week`}
+            subtitle={!s ? undefined : tasks.length === 0 ? tr('Nothing to do today') : urgent ? tr('{a} to act on now, {b} this week', { a: urgent, b: tasks.length - urgent }) : tr('{n} coming up this week', { n: tasks.length })}
             action={<Button small kind="ghost" title={tr('Vaccinations')} onPress={() => router.push('/vaccinations')} />}
           >
             {s && tasks.length === 0 ? (
               <View style={{ padding: 24, alignItems: 'center', gap: 6 }}>
                 <IconTile icon="checkmark-done-outline" color={t.ok} size={40} />
-                <T muted size={13.5}>Vaccinations are up to date; feed and balances are above their limits.</T>
+                <T muted size={13.5}>{tr('Vaccinations are up to date; feed and balances are above their limits.')}</T>
               </View>
             ) : null}
             <List bare>
@@ -155,9 +156,9 @@ export default function Overview() {
             </List>
           </Panel>
 
-          <Panel title={tr('Feed levels')} subtitle="Days left at today's rate of use" action={<Button small kind="ghost" title="All stock" onPress={() => router.push('/stock')} />}>
+          <Panel title={tr('Feed levels')}  subtitle={tr("Days left at today's rate of use")} action={<Button small kind="ghost" title={tr('All stock')} onPress={() => router.push('/stock')} />}>
             <List bare>
-              {feeds.length === 0 ? <ListRow><T muted>Add feed with its daily use to see how long it lasts.</T></ListRow> : null}
+              {feeds.length === 0 ? <ListRow><T muted>{tr('Add feed with its daily use to see how long it lasts.')}</T></ListRow> : null}
               {feeds.slice(0, 4).map((f) => {
                 const tone: Tone = f.days <= 3 ? 'danger' : f.days <= 7 ? 'warn' : 'ok'
                 return (
@@ -168,7 +169,7 @@ export default function Overview() {
                         <T faint size={12} num>{f.quantity} {f.unit}, {f.dailyUse} {f.unit}/day</T>
                       </View>
                       <View style={{ flex: 1 }}><Meter value={Math.min(1, f.days / 21)} tone={tone} /></View>
-                      <T size={13} weight={600} num color={tone === 'danger' ? t.danger : tone === 'warn' ? t.warn : t.muted} style={{ width: 56, textAlign: 'right' }}>{f.days} days</T>
+                      <T size={13} weight={600} num color={tone === 'danger' ? t.danger : tone === 'warn' ? t.warn : t.muted} style={{ width: 56, textAlign: 'right' }}>{tr('{n} days', { n: f.days })}</T>
                     </Row>
                   </ListRow>
                 )
@@ -186,8 +187,8 @@ export default function Overview() {
                   <ListRow key={sp.key} onPress={() => router.push({ pathname: '/animals', params: { species: sp.key } })}>
                     <Row wrap={false} gap={12}>
                       <SpeciesIcon species={sp.key} size={18} boxed={32} />
-                      <T weight={500} style={{ flex: 1 }}>{sp.label}</T>
-                      {n?.sick ? <Badge label={`${n.sick} sick`} tone="danger" /> : null}
+                      <T weight={500} style={{ flex: 1 }}>{tr(sp.label)}</T>
+                      {n?.sick ? <Badge label={tr('{n} sick', { n: n.sick })} tone="danger" /> : null}
                       <T display size={16} num style={{ width: 48, textAlign: 'right' }}>{n?.head ?? 0}</T>
                     </Row>
                   </ListRow>
@@ -212,7 +213,7 @@ export default function Overview() {
             </View>
           </Panel>
 
-          <Panel title={tr('Accounts')} subtitle={s ? `${money(s.totalBalance)} in total` : undefined}>
+          <Panel title={tr('Accounts')} subtitle={s ? tr('{amount} in total', { amount: money(s.totalBalance) }) : undefined}>
             <List bare>
               {(s?.balances ?? []).map((b) => {
                 const isLow = b.balance < b.minBalance
@@ -221,11 +222,11 @@ export default function Overview() {
                     <Row style={{ justifyContent: 'space-between' }} wrap={false}>
                       <View>
                         <T weight={500}>{b.name}</T>
-                        <T faint size={12} num>Minimum {money(b.minBalance)}</T>
+                        <T faint size={12} num>{tr('Minimum {amount}', { amount: money(b.minBalance) })}</T>
                       </View>
                       <View style={{ alignItems: 'flex-end', gap: 3 }}>
                         <T weight={600} num color={isLow ? t.danger : t.text}>{money(b.balance)}</T>
-                        {isLow ? <Badge label="Below minimum" tone="danger" /> : null}
+                        {isLow ? <Badge label={tr('Below minimum')} tone="danger" /> : null}
                       </View>
                     </Row>
                   </ListRow>

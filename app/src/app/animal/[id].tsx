@@ -5,11 +5,16 @@ import {
   Badge, Button, Card, Chip, Columns, Empty, IconTile, List, ListRow, Panel, Row, Screen, SpeciesIcon, T, useToast,
   type IconName, type Tone,
 } from '../../components/ui'
+import { Bars, shortDay } from '../../components/Bars'
+import { BreedingRow } from '../../components/BreedingRow'
 import { useCollection } from '../../lib/hooks'
 import { api } from '../../lib/api'
 import { niceDate, speciesOf, today, useTheme, useWide } from '../../lib/theme'
 import { tr } from '../../lib/i18n'
-import { canTape, dailyGainGrams, weightHistory } from '../../lib/weight'
+import { canBreed } from '../../lib/breeding'
+import { offspring } from '../../lib/family'
+import { dailyTotals, milkable, weekTrend, type MilkRec } from '../../lib/milk'
+import { dailyGainGrams, recentGainGrams, weightHistory } from '../../lib/weight'
 
 const STATUSES: [string, string][] = [['healthy', 'Healthy'], ['sick', 'Sick'], ['pregnant', 'Pregnant'], ['sold', 'Sold'], ['dead', 'Dead']]
 const statusLabel = (k?: string) => tr(STATUSES.find(([s]) => s === k)?.[1] ?? 'Healthy')
@@ -22,6 +27,7 @@ const LOG: Record<string, { label: string; icon: IconName }> = {
   ai: { label: 'AI health check', icon: 'scan-outline' }, vet: { label: 'Vet visit', icon: 'medkit-outline' },
   treatment: { label: 'Treatment', icon: 'bandage-outline' }, deworming: { label: 'Deworming', icon: 'water-outline' },
   check: { label: 'Check-up', icon: 'clipboard-outline' }, weight: { label: 'Weighing', icon: 'resize-outline' },
+  ask: { label: 'AI symptom help', icon: 'chatbubbles-outline' },
 }
 
 function ageOf(birth?: string) {
@@ -39,9 +45,11 @@ export default function AnimalDetail() {
   const animals = useCollection('animals')
   const health = useCollection('health')
   const vacc = useCollection('vaccinations')
+  const breeding = useCollection('breeding')
+  const milk = useCollection('milk')
   const a = animals.data.find((x) => x.id === id)
 
-  if (!a) return <Screen>{animals.loading ? null : <Empty icon="paw-outline" title="Animal not found" detail="It may have been deleted." />}</Screen>
+  if (!a) return <Screen>{animals.loading ? null : <Empty icon="paw-outline" title={tr('Animal not found')} detail={tr('It may have been deleted.')} />}</Screen>
 
   const sp = speciesOf(a.species)
   const log = health.data.filter((h) => h.animalId === id).sort((x, y) => String(y.date).localeCompare(String(x.date)))
@@ -66,6 +74,21 @@ export default function AnimalDetail() {
   const name = a.name || a.tag || tr('Unnamed')
   const weights = weightHistory(health.data, a.id)
   const gain = dailyGainGrams(weights)
+  const recent = recentGainGrams(weights)
+  const single = Math.max(1, Number(a.count) || 1) === 1
+  const breeds = single && a.sex === 'female' && canBreed(a.species)
+  const matings = breeding.data.filter((b) => b.damId === a.id).sort((x, y) => String(y.matingDate).localeCompare(String(x.matingDate)))
+  const milks = milkable(a)
+  const milkRows = milk.data as unknown as MilkRec[]
+  const milkDays = milks ? dailyTotals(milkRows, today(), 14, a.id) : []
+  const milkWeek = milks ? weekTrend(milkRows, today(), a.id) : null
+  const sire = animals.data.find((x) => x.id === a.sireId)
+  const dam = animals.data.find((x) => x.id === a.damId)
+  const kids = offspring(animals.data, a.id)
+  const nameOf = (x?: Record<string, any>) => (x ? x.name || x.tag || tr('Unnamed') : null)
+  const weigh = () => router.push({ pathname: '/weigh', params: { animalId: a.id } })
+  const askVet = () => router.push({ pathname: '/ask-vet', params: { animalId: a.id } })
+  const family = () => router.push({ pathname: '/family', params: { animalId: a.id } })
   const facts: [string, string | null][] = [
     [tr('Species'), sp ? tr(sp.one) : a.species], [tr('Tag'), a.tag ? `#${a.tag}` : null], [tr('Breed'), a.breed || null],
     [tr('Sex'), a.sex === 'female' ? tr('Female') : a.sex === 'male' ? tr('Male') : a.sex === 'mixed' ? tr('Mixed') : null],
@@ -75,17 +98,18 @@ export default function AnimalDetail() {
   return (
     <Screen
       title={wide ? name : undefined}
-      back={{ label: 'Animals', onPress: () => router.navigate('/animals') }}
+      back={{ label: tr('Animals'), onPress: () => router.navigate('/animals') }}
       action={wide ? (
         <>
-          {canTape(a.species) ? <Button kind="secondary" icon="resize-outline" title={tr('Measure weight')} onPress={() => router.push({ pathname: '/weigh', params: { animalId: a.id } })} /> : null}
+          <Button kind="secondary" icon="resize-outline" title={tr('Add weight')} onPress={weigh} />
           <Button kind="secondary" icon="pricetag-outline" title={tr('Sale card')} onPress={() => router.push({ pathname: '/sale-card', params: { animalId: a.id } })} />
+          <Button kind="secondary" icon="chatbubbles-outline" title={tr('Ask about symptoms')} onPress={askVet} />
           <Button kind="secondary" icon="camera-outline" title={tr('Health check')} onPress={() => router.push({ pathname: '/health-check', params: { animalId: a.id } })} />
           <Button kind="secondary" icon="create-outline" title={tr('Edit')} onPress={() => go('animals', { id: a.id })} />
         </>
       ) : null}
       refreshing={animals.loading}
-      onRefresh={() => { animals.refresh(); health.refresh(); vacc.refresh() }}
+      onRefresh={() => { animals.refresh(); health.refresh(); vacc.refresh(); breeding.refresh(); milk.refresh() }}
     >
       {/* On a wide screen the top bar carries the name and a link back, so the stack header is hidden. */}
       <Stack.Screen options={{ title: name, headerShown: !wide }} />
@@ -97,6 +121,7 @@ export default function AnimalDetail() {
             <Row gap={8}>
               <T display size={wide ? 20 : 22}>{name}</T>
               <Badge label={statusLabel(a.status)} tone={STATUS_TONE[a.status] ?? 'ok'} dot />
+              {a.forSale && a.status !== 'sold' ? <Badge label={tr('For sale')} tone="info" /> : null}
             </Row>
             {a.notes ? <T muted size={13.5}>{a.notes}</T> : null}
           </View>
@@ -121,32 +146,53 @@ export default function AnimalDetail() {
 
         {!wide ? (
           <Row gap={8}>
-            {canTape(a.species) ? <Button small kind="secondary" icon="resize-outline" title={tr('Measure weight')} onPress={() => router.push({ pathname: '/weigh', params: { animalId: a.id } })} /> : null}
+            <Button small kind="secondary" icon="resize-outline" title={tr('Add weight')} onPress={weigh} />
             <Button small kind="secondary" icon="pricetag-outline" title={tr('Sale card')} onPress={() => router.push({ pathname: '/sale-card', params: { animalId: a.id } })} />
+            <Button small kind="secondary" icon="chatbubbles-outline" title={tr('Ask about symptoms')} onPress={askVet} />
           </Row>
         ) : null}
       </Card>
 
-      {canTape(a.species) || weights.length ? (
-        <Panel title={tr('Weight history')} action={canTape(a.species) ? <Button small kind="ghost" icon="add" title={tr('Measure weight')} onPress={() => router.push({ pathname: '/weigh', params: { animalId: a.id } })} /> : undefined}>
-          {weights.length === 0 ? <View style={{ padding: 16 }}><T muted>{tr('No weights yet.')}</T></View> : (
-            <View style={{ padding: 16, gap: 10 }}>
-              <Row gap={8} wrap={false} align="flex-end" style={{ height: 72 }}>
-                {weights.slice(-12).map((w, i, arr) => {
-                  const max = Math.max(...arr.map((x) => x.kg))
-                  return (
-                    <View key={w.date + i} style={{ flex: 1, alignItems: 'center', gap: 4 }} accessibilityLabel={`${niceDate(w.date)}: ${w.kg} kg`}>
-                      <View style={{ width: '70%', maxWidth: 28, height: Math.max(6, (w.kg / max) * 56), backgroundColor: t.primary, borderRadius: 4 }} />
-                    </View>
-                  )
-                })}
-              </Row>
-              <T muted size={13}>
-                {weights.slice(-3).map((w) => `${niceDate(w.date)}: ${w.kg} kg`).join('  ·  ')}
-                {gain != null ? `   ·   ${gain > 0 ? '+' : ''}${gain} g/day` : ''}
-              </T>
-            </View>
+      <Panel title={tr('Weight')} subtitle={gain != null ? tr('Gains {n} g a day on average', { n: gain }) : undefined} action={<Button small kind="ghost" icon="add" title={tr('Add weight')} onPress={weigh} />}>
+        {weights.length === 0 ? <View style={{ padding: 16 }}><T muted>{tr('No weights yet.')}</T></View> : (
+          <View style={{ padding: 16, gap: 12 }}>
+            <Bars data={weights.slice(-12).map((w) => ({ key: w.date, value: w.kg, label: shortDay(w.date), a11y: `${niceDate(w.date)}: ${w.kg} kg` }))} showValues height={104} labelEvery={weights.length > 6 ? 2 : 1} />
+            <Row gap={16}>
+              <View><T faint size={12}>{tr('Latest')}</T><T weight={600} num>{weights[weights.length - 1].kg} kg</T></View>
+              {gain != null ? <View><T faint size={12}>{tr('Average gain')}</T><T weight={600} num color={gain < 0 ? t.danger : t.text}>{gain > 0 ? '+' : ''}{gain} g/{tr('day')}</T></View> : null}
+              {recent != null && weights.length > 2 ? <View><T faint size={12}>{tr('Since last weighing')}</T><T weight={600} num color={recent < 0 ? t.danger : t.text}>{recent > 0 ? '+' : ''}{recent} g/{tr('day')}</T></View> : null}
+            </Row>
+          </View>
+        )}
+      </Panel>
+
+      {milks ? (
+        <Panel title={tr('Milk')} subtitle={milkWeek?.last != null ? tr('{n} L a day this week', { n: milkWeek.last }) : tr('No milk recorded yet')} action={<Button small kind="ghost" icon="add" title={tr('Enter milk')} onPress={() => router.push('/milk')} />}>
+          <View style={{ padding: 16 }}>
+            <Bars data={milkDays.map((d) => ({ key: d.date, value: d.litres, label: shortDay(d.date), a11y: `${shortDay(d.date)}: ${d.litres} L` }))} labelEvery={wide ? 2 : 4} height={80} />
+            {milkWeek?.change != null ? <T muted size={12.5} style={{ marginTop: 8 }}>{tr('{n}% against the week before', { n: `${milkWeek.change > 0 ? '+' : ''}${milkWeek.change}` })}</T> : null}
+          </View>
+        </Panel>
+      ) : null}
+
+      {breeds || matings.length ? (
+        <Panel title={tr('Breeding')} action={<Button small kind="ghost" icon="add" title={tr('Add mating')} onPress={() => go('breeding', { damId: a.id })} />}>
+          {matings.length === 0 ? <View style={{ padding: 16 }}><T muted>{tr('Add a mating to get the expected birth date and a reminder the week before.')}</T></View> : (
+            <List bare>{matings.map((b) => <BreedingRow key={b.id} b={b} animals={animals.data} showDam={false} />)}</List>
           )}
+        </Panel>
+      ) : null}
+
+      {single ? (
+        <Panel title={tr('Family')} action={<Button small kind="ghost" icon="git-network-outline" title={tr('Family tree')} onPress={family} />}>
+          <View style={{ padding: 16, flexDirection: 'row', flexWrap: 'wrap', rowGap: 10 }}>
+            {([[tr('Father'), nameOf(sire) ?? a.sireNote ?? null], [tr('Mother'), nameOf(dam)], [tr('Young'), kids.length ? String(kids.length) : null]] as const).map(([k, v]) => (
+              <View key={k} style={{ width: '33.33%', paddingRight: 8 }}>
+                <T faint size={12}>{k}</T>
+                <T weight={500} muted={!v}>{v ?? tr('Not recorded')}</T>
+              </View>
+            ))}
+          </View>
         </Panel>
       ) : null}
 
@@ -164,8 +210,8 @@ export default function AnimalDetail() {
                       trailing={!v.givenDate ? <Button small kind={overdue ? 'primary' : 'secondary'} icon="checkmark" title={tr('Mark given')} onPress={() => markGiven(v.id, v.vaccine)} /> : null}
                     >
                       <View style={{ gap: 4 }}>
-                        <T weight={500}>{v.vaccine}{!v.animalId ? <T faint size={12.5}>  for all {a.species}s</T> : null}</T>
-                        <Badge label={v.givenDate ? `Given ${niceDate(v.givenDate)}` : overdue ? `Overdue since ${niceDate(v.dueDate)}` : `Due ${niceDate(v.dueDate)}`} tone={v.givenDate ? 'ok' : overdue ? 'danger' : 'info'} />
+                        <T weight={500}>{v.vaccine}{!v.animalId ? <T faint size={12.5}>  {tr('for all {s}', { s: tr(sp?.label ?? 'Animals').toLowerCase() })}</T> : null}</T>
+                        <Badge label={v.givenDate ? tr('Given {date}', { date: niceDate(v.givenDate) }) : overdue ? tr('Overdue since {date}', { date: niceDate(v.dueDate) }) : tr('Due {date}', { date: niceDate(v.dueDate) })} tone={v.givenDate ? 'ok' : overdue ? 'danger' : 'info'} />
                       </View>
                     </ListRow>
                   )
@@ -187,7 +233,7 @@ export default function AnimalDetail() {
         </View>
 
         <Panel title={tr('Health log')} action={<Button small kind="ghost" icon="add" title={tr('Add note')} onPress={() => go('health', { animalId: a.id })} />}>
-          {log.length === 0 ? <View style={{ padding: 16 }}><T muted>Check-ups, treatments and AI checks appear here.</T></View> : (
+          {log.length === 0 ? <View style={{ padding: 16 }}><T muted>{tr('Check-ups, treatments and AI checks appear here.')}</T></View> : (
             <View style={{ padding: 16 }}>
               {log.map((h, i) => {
                 const k = LOG[h.kind] ?? { label: 'Note', icon: 'document-text-outline' as IconName }

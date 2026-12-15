@@ -10,6 +10,7 @@ import { api, Rec } from '../../lib/api'
 import { NUMBER_FIELDS, SCHEMAS, type Field } from '../../lib/schema'
 import { today, useTheme } from '../../lib/theme'
 import { tr } from '../../lib/i18n'
+import { related } from '../../lib/family'
 
 const yesterday = () => new Date(Date.now() - 86400000).toISOString().slice(0, 10)
 
@@ -72,7 +73,8 @@ export default function EditRecord() {
     try {
       if (id) await api.update(collection, id, body)
       else await api.create(collection, body)
-      toast(id ? 'Changes saved' : `${collection === 'transactions' ? (body.type === 'income' ? 'Income' : 'Expense') : schema.title} added`)
+      await schema.after?.(body, refs, api)
+      toast(id ? tr('Changes saved') : `${collection === 'transactions' ? (body.type === 'income' ? 'Income' : 'Expense') : tr(schema.title)} ${tr('added')}`)
       router.back()
     } catch (e: any) {
       setError(e.message)
@@ -100,7 +102,9 @@ export default function EditRecord() {
     if (f.type === 'select' || f.type === 'ref') {
       const options = f.type === 'select'
         ? f.options ?? []
-        : (refs[f.ref!] ?? []).filter((r) => r.status !== 'sold' && r.status !== 'dead').map((r) => ({ value: r.id, label: refLabel(r), species: r.species as string | undefined }))
+        : (refs[f.ref!] ?? [])
+          .filter((r) => (f.includeGone || (r.status !== 'sold' && r.status !== 'dead')) && (!f.where || f.where(r, { ...values, id: id ?? '' }, refs)))
+          .map((r) => ({ value: r.id, label: refLabel(r), species: r.species as string | undefined }))
       return (
         <View key={f.key} style={{ marginBottom: 14 }}>
           <T size={13.5} weight={500} style={{ marginBottom: 6 }}>{label}</T>
@@ -145,13 +149,19 @@ export default function EditRecord() {
 
   return (
     <Screen max={640}>
-      <Stack.Screen options={{ title: `${id ? 'Edit' : 'New'} ${schema.title.toLowerCase()}` }} />
+      <Stack.Screen options={{ title: tr(`${id ? 'Edit' : 'New'} ${schema.title.toLowerCase()}`) }} />
       <Card style={{ padding: 20, paddingBottom: 4, marginBottom: 16 }}>
         {schema.fields.map(field)}
       </Card>
+      {/* Both forms name a father and a mother; warn when they are close kin. */}
+      {(collection === 'breeding' || collection === 'animals') && related(refs.animals ?? [], values.damId, values.sireId) ? (
+        <Card style={{ backgroundColor: t.warnSoft, borderColor: 'transparent', marginBottom: 12 }}>
+          <T color={t.warn} size={13.5}>{tr('The father and mother are close relatives. Avoid mating close relatives: the young are weaker.')}</T>
+        </Card>
+      ) : null}
       {error ? <T color={t.danger} style={{ marginBottom: 12 }}>{error}</T> : null}
-      <Button full title={id ? tr('Save changes') : `Add ${schema.title.toLowerCase()}`} icon={id ? 'checkmark' : 'add'} busy={busy} onPress={save} />
-      {id ? <View style={{ marginTop: 10 }}><Button full kind="danger" icon="trash-outline" title={`Delete ${schema.title.toLowerCase()}`} onPress={remove} disabled={busy} /></View> : null}
+      <Button full title={id ? tr('Save changes') : tr(`Add ${schema.title.toLowerCase()}`)} icon={id ? 'checkmark' : 'add'} busy={busy} onPress={save} />
+      {id ? <View style={{ marginTop: 10 }}><Button full kind="danger" icon="trash-outline" title={tr(`Delete ${schema.title.toLowerCase()}`)} onPress={remove} disabled={busy} /></View> : null}
     </Screen>
   )
 }

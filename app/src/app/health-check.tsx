@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Image, Platform, View } from 'react-native'
-import { useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { AssessmentCard } from '../components/AssessmentCard'
 import { Button, Card, Chip, Input, Row, Screen, SpeciesIcon, T } from '../components/ui'
@@ -8,6 +8,7 @@ import { useCollection } from '../lib/hooks'
 import { api, DEMO, type Assessment } from '../lib/api'
 import { NO_AI } from '../lib/demo'
 import { SPECIES, useTheme } from '../lib/theme'
+import { tr } from '../lib/i18n'
 
 type Photo = { uri: string; base64: string; mimeType: string }
 
@@ -82,16 +83,19 @@ export default function HealthCheck() {
         Take a clear, well-lit photo showing the whole animal, or the part that worries you (eyes, mouth, hooves, skin, droppings).
       </T>
 
-      <T bold style={{ marginBottom: 6 }}>Which animal? (optional)</T>
+      <View style={{ alignItems: 'flex-start', marginBottom: 12 }}>
+        <Button small kind="secondary" icon="chatbubbles-outline" title={tr('Ask about symptoms')} onPress={() => router.push({ pathname: '/ask-vet', params: animalId ? { animalId } : {} })} />
+      </View>
+      <T bold style={{ marginBottom: 6 }}>{tr('Which animal? (optional)')}</T>
       <Row style={{ marginBottom: 12 }}>
-        <Chip label="Not listed" active={!animalId} onPress={() => setAnimalId('')} />
+        <Chip label={tr('Not listed')} active={!animalId} onPress={() => setAnimalId('')} />
         {animals.data.filter((a) => a.status !== 'sold' && a.status !== 'dead').slice(0, 30).map((a) => (
           <Chip key={a.id} lead={<SpeciesIcon species={a.species} size={15} />} label={a.name || a.tag || a.species} active={animalId === a.id} onPress={() => setAnimalId(a.id)} />
         ))}
       </Row>
       {!animalId ? (
         <Row style={{ marginBottom: 12 }}>
-          {SPECIES.map((s) => <Chip key={s.key} lead={<SpeciesIcon species={s.key} size={15} />} label={s.label} active={species === s.key} onPress={() => setSpecies(species === s.key ? '' : s.key)} />)}
+          {SPECIES.map((s) => <Chip key={s.key} lead={<SpeciesIcon species={s.key} size={15} />} label={tr(s.label)} active={species === s.key} onPress={() => setSpecies(species === s.key ? '' : s.key)} />)}
         </Row>
       ) : null}
 

@@ -12,6 +12,7 @@
 import { Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import type { Summary } from './api'
+import { trText } from './i18n'
 
 const native = Platform.OS === 'ios' || Platform.OS === 'android'
 const HOUR = 8
@@ -59,11 +60,11 @@ export async function scheduleReminders(summary: Summary) {
   } as const)
 
   for (const r of summary.reminders) {
-    if (r.kind !== 'vaccination' && r.kind !== 'maintenance') continue
+    if (r.kind !== 'vaccination' && r.kind !== 'maintenance' && r.kind !== 'birth') continue
     const when = at8am(r.date)
     if (when.getTime() <= now) continue
     await Notifications.scheduleNotificationAsync({
-      content: { title: r.title, body: r.kind === 'vaccination' ? 'Vaccination due today' : 'Maintenance due today' },
+      content: { title: trText(r.title), body: r.kind === 'vaccination' ? 'Vaccination due today' : r.kind === 'birth' ? 'Birth due today' : 'Maintenance due today' },
       trigger: trigger(when),
     })
   }
@@ -76,7 +77,7 @@ export async function scheduleReminders(summary: Summary) {
     await Notifications.scheduleNotificationAsync({
       content: {
         title: `${urgent.length} thing${urgent.length > 1 ? 's' : ''} on the farm need attention`,
-        body: urgent.slice(0, 3).map((r) => r.title).join(' · '),
+        body: urgent.slice(0, 3).map((r) => trText(r.title)).join(' · '),
       },
       trigger: trigger(tomorrow),
     })

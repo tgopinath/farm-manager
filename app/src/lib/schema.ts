@@ -2,6 +2,11 @@
  * What each kind of record looks like, so one form screen can add and edit
  * all of them.
  */
+import { canBreed } from './breeding'
+import { milkable } from './milk'
+
+type R = Record<string, any>
+
 export type Field = {
   key: string
   label: string
@@ -11,13 +16,30 @@ export type Field = {
   required?: boolean
   placeholder?: string
   help?: string
+  /** For `ref` fields: which records to offer, given the form so far and the loaded lists. */
+  where?: (r: R, values: Record<string, string>, refs: Record<string, R[]>) => boolean
+  /** For `ref` fields: also offer sold and dead animals (parents, say). */
+  includeGone?: boolean
 }
+
+export type Schema = {
+  title: string
+  fields: Field[]
+  defaults?: Record<string, any>
+  /** Follow-up changes to other records after a save, e.g. marking the mother pregnant. */
+  after?: (body: R, refs: Record<string, R[]>, api: { update: (c: string, id: string, data: object) => Promise<unknown> }) => Promise<void>
+}
+
+const animalIn = (refs: Record<string, R[]>, id?: string) => (id ? refs.animals?.find((a) => a.id === id) : undefined)
+/** A parent must be the right sex, the same species and not the animal itself. */
+const parent = (sex: 'male' | 'female') => (r: R, v: Record<string, string>) =>
+  r.sex === sex && Math.max(1, Number(r.count) || 1) === 1 && (!v.species || r.species === v.species) && r.id !== v.id
 
 const opts = (...pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }))
 
 const species = opts(['goat', 'Goat'], ['cow', 'Cow'], ['chicken', 'Chicken'])
 
-export const SCHEMAS: Record<string, { title: string; fields: Field[]; defaults?: Record<string, any> }> = {
+export const SCHEMAS: Record<string, Schema> = {
   animals: {
     title: 'Animal',
     defaults: { species: 'goat', status: 'healthy', count: '1' },
@@ -29,6 +51,8 @@ export const SCHEMAS: Record<string, { title: string; fields: Field[]; defaults?
       { key: 'breed', label: 'Breed', type: 'text', placeholder: 'Boer, Gir, Kadaknath…' },
       { key: 'sex', label: 'Sex', type: 'select', options: opts(['female', 'Female'], ['male', 'Male'], ['mixed', 'Mixed']) },
       { key: 'birthDate', label: 'Birth / arrival date', type: 'date' },
+      { key: 'damId', label: 'Mother (dam)', type: 'ref', ref: 'animals', includeGone: true, where: parent('female'), help: 'For the family tree' },
+      { key: 'sireId', label: 'Father (sire)', type: 'ref', ref: 'animals', includeGone: true, where: parent('male') },
       { key: 'weightKg', label: 'Weight (kg)', type: 'number' },
       { key: 'status', label: 'Status', type: 'select', options: opts(['healthy', 'Healthy'], ['sick', 'Sick'], ['pregnant', 'Pregnant'], ['sold', 'Sold'], ['dead', 'Dead']) },
       { key: 'notes', label: 'Notes', type: 'textarea' },
@@ -42,7 +66,34 @@ export const SCHEMAS: Record<string, { title: string; fields: Field[]; defaults?
       { key: 'date', label: 'Date', type: 'date', required: true },
       { key: 'kind', label: 'Type', type: 'select', options: opts(['check', 'Check-up'], ['treatment', 'Treatment'], ['deworming', 'Deworming'], ['vet', 'Vet visit'], ['weight', 'Weighing']) },
       { key: 'summary', label: 'What happened', type: 'textarea', required: true },
+      { key: 'weightKg', label: 'Weight (kg)', type: 'number', help: 'Only for a weighing' },
       { key: 'cost', label: 'Cost', type: 'number' },
+    ],
+  },
+  breeding: {
+    title: 'Breeding record',
+    defaults: { outcome: 'mated' },
+    fields: [
+      { key: 'damId', label: 'Mother (dam)', type: 'ref', ref: 'animals', required: true, where: (r) => r.sex === 'female' && canBreed(r.species) && Math.max(1, Number(r.count) || 1) === 1 },
+      { key: 'sireId', label: 'Father (sire)', type: 'ref', ref: 'animals', includeGone: true, where: (r, v, refs) => r.sex === 'male' && r.species === animalIn(refs, v.damId)?.species },
+      { key: 'sireNote', label: 'Or a sire from outside', type: 'text', placeholder: 'Village buck, AI straw number…' },
+      { key: 'matingDate', label: 'Mating date', type: 'date', required: true },
+      { key: 'expectedDate', label: 'Expected birth', type: 'date', help: 'Leave empty to work it out: goat 150 days, cow 283 days after mating' },
+      { key: 'outcome', label: 'Stage', type: 'select', options: opts(['mated', 'Mated'], ['pregnant', 'Confirmed pregnant'], ['born', 'Born'], ['failed', 'Did not take']) },
+      { key: 'notes', label: 'Notes', type: 'textarea' },
+    ],
+    after: async (body, refs, api) => {
+      const dam = animalIn(refs, body.damId)
+      if (dam && body.outcome === 'pregnant' && dam.status === 'healthy') await api.update('animals', dam.id, { status: 'pregnant' })
+    },
+  },
+  milk: {
+    title: 'Milk record',
+    fields: [
+      { key: 'animalId', label: 'Animal', type: 'ref', ref: 'animals', required: true, where: (r) => milkable(r) },
+      { key: 'date', label: 'Date', type: 'date', required: true },
+      { key: 'morningL', label: 'Morning (litres)', type: 'number' },
+      { key: 'eveningL', label: 'Evening (litres)', type: 'number' },
     ],
   },
   vaccinations: {

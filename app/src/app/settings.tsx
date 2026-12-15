@@ -4,7 +4,8 @@ import { Button, Card, Chip, Input, Row, Screen, T } from '../components/ui'
 import { api, DEMO, getSettings, saveSettings } from '../lib/api'
 import { demo } from '../lib/demo'
 import { useTheme } from '../lib/theme'
-import { getLang, saveLang, tr } from '../lib/i18n'
+import { getLang, LANGS, saveLang, tr } from '../lib/i18n'
+import { onSync, type SyncState } from '../lib/offline'
 
 export default function Settings() {
   const t = useTheme()
@@ -12,10 +13,12 @@ export default function Settings() {
   const [key, setKey] = useState('')
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [sync, setSync] = useState<SyncState | null>(null)
 
   useEffect(() => {
     getSettings().then((s) => { setUrl(s.url); setKey(s.key) })
   }, [])
+  useEffect(() => (DEMO ? undefined : onSync(setSync)), [])
 
   async function test() {
     setBusy(true)
@@ -23,7 +26,8 @@ export default function Settings() {
       await saveSettings(url, key)
       const h = await api.status()
       await api.summary() // fails with 401 when the key is wrong
-      setStatus({ ok: true, text: `Connected · data stored in ${h.storage === 'catalyst' ? 'Zoho Catalyst' : 'a local file'} · AI health check ${h.ai ? 'on' : 'off'}` })
+      await api.sync()
+      setStatus({ ok: true, text: `${tr('Connected')} · ${h.storage === 'catalyst' ? 'Zoho Catalyst' : tr('a local file')} · ${tr('AI health check')} ${h.ai ? tr('on') : tr('off')}${h.ask === undefined ? ` · ${tr('Update the server for symptom questions, breeding and milk.')}` : ''}` })
     } catch (e: any) {
       setStatus({ ok: false, text: e.message })
     } finally {
@@ -35,8 +39,7 @@ export default function Settings() {
     <View style={{ marginBottom: 20 }}>
       <T size={13.5} weight={500} style={{ marginBottom: 6 }}>{tr('Language')}</T>
       <Row gap={6}>
-        <Chip label="English" active={getLang() === 'en'} onPress={() => saveLang('en')} />
-        <Chip label="தமிழ்" active={getLang() === 'ta'} onPress={() => saveLang('ta')} />
+        {LANGS.map((l) => <Chip key={l.key} label={l.label} active={getLang() === l.key} onPress={() => saveLang(l.key)} />)}
       </Row>
     </View>
   )
@@ -86,6 +89,12 @@ export default function Settings() {
           <T color={status.ok ? t.ok : t.danger}>{status.text}</T>
         </Card>
       ) : null}
+      <Card style={{ marginTop: 20, gap: 6 }}>
+        <T weight={600}>{tr('Offline')}</T>
+        <T muted size={13}>{tr('Records you open are kept on this device. Without signal you can still add and change them; they are sent to the farm server when the connection is back. If two people change the same record, the last change sent wins.')}</T>
+        {sync ? <T size={13} color={sync.pending ? t.warn : t.ok}>{sync.pending ? tr('{n} changes waiting to send', { n: sync.pending }) : tr('Everything is sent.')}</T> : null}
+        {sync?.pending ? <View style={{ alignItems: 'flex-start' }}><Button small kind="secondary" icon="refresh" title={tr('Send now')} onPress={() => api.sync()} /></View> : null}
+      </Card>
       <T muted size={12} style={{ marginTop: 20 }}>
         Reminders for vaccinations, maintenance, low feed and low account balances are scheduled on this phone every time you open the Farm tab.
       </T>

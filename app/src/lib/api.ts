@@ -10,6 +10,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import Constants from 'expo-constants'
 import { Platform } from 'react-native'
 import { demo, NO_AI } from './demo'
+import { getLang } from './i18n'
+import { allCached, cached, isLocal, isOffline, OfflineError, queue, remember, setReachable, sync } from './offline'
+import { summary as localSummary } from './summary'
 
 /** Set at build time for the portfolio's online demo (see lib/demo.ts). */
 export const DEMO = process.env.EXPO_PUBLIC_DEMO === '1'
@@ -17,7 +20,7 @@ export const DEMO = process.env.EXPO_PUBLIC_DEMO === '1'
 export type Rec = { id: string; createdAt?: string; updatedAt?: string; [k: string]: any }
 
 export type Reminder = {
-  kind: 'vaccination' | 'feed' | 'stock' | 'balance' | 'maintenance' | 'health'
+  kind: 'vaccination' | 'feed' | 'stock' | 'balance' | 'maintenance' | 'health' | 'birth'
   level: 'overdue' | 'warning' | 'due'
   title: string
   detail: string
@@ -74,25 +77,111 @@ export async function saveSettings(url: string, key: string) {
 export async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   if (DEMO) throw new Error(NO_AI)
   const { url, key } = await settings()
-  const res = await fetch(`${url}/api${path}`, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...(key ? { 'x-farm-key': key } : {}), ...init.headers },
-  })
+  let res: Response
+  try {
+    res = await fetch(`${url}/api${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(key ? { 'x-farm-key': key } : {}), ...init.headers },
+    })
+  } catch {
+    // No answer at all: no signal, or the server is down. Callers fall back to the copy on the phone.
+    setReachable(false)
+    throw new OfflineError()
+  }
+  setReachable(true)
   if (res.status === 204) return undefined as T
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(body.error ?? `Server said ${res.status}`)
+  if (!res.ok) throw Object.assign(new Error(body.error ?? `Server said ${res.status}`), { status: res.status })
   return body as T
 }
 
+/** Collections added after the first release; an older farm server answers 404 for them. */
+const NEWER = new Set(['breeding', 'milk'])
+const tooOld = (c: string, e: any) => NEWER.has(c) && e?.status === 404
+const OLD_SERVER = 'Your farm server is an older version that cannot save this yet. Update the server to use it.'
+
+/** Collections the Overview needs, so it can be worked out on the phone when offline. */
+const SUMMARY_COLLECTIONS = ['animals', 'vaccinations', 'inventory', 'accounts', 'transactions', 'maintenance', 'breeding']
+
+const flush = () => sync((path, init) => request(path, init))
+
+/** Once per session, keep a copy of everything the Overview needs, so it still opens without signal. */
+let warmed = false
+function warmCache() {
+  if (warmed) return
+  warmed = true
+  for (const c of SUMMARY_COLLECTIONS) request<Rec[]>(`/${c}`).then((rows) => remember(c, rows)).catch(() => {})
+}
+
 const live = {
-  list: (c: string) => request<Rec[]>(`/${c}`),
-  create: (c: string, data: object) => request<Rec>(`/${c}`, { method: 'POST', body: JSON.stringify(data) }),
-  update: (c: string, id: string, data: object) => request<Rec>(`/${c}/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  remove: (c: string, id: string) => request<void>(`/${c}/${id}`, { method: 'DELETE' }),
-  summary: () => request<Summary>('/summary'),
-  status: () => request<{ ok: boolean; storage: string; ai: boolean; locked: boolean }>('/status'),
+  async list(c: string): Promise<Rec[]> {
+    await flush()
+    try {
+      return await remember(c, await request<Rec[]>(`/${c}`))
+    } catch (e) {
+      if (tooOld(c, e)) return []
+      const rows = isOffline(e) ? await cached(c) : undefined
+      if (rows) return [...rows]
+      throw e
+    }
+  },
+  async create(c: string, data: object): Promise<Rec> {
+    try {
+      await flush()
+      return await request<Rec>(`/${c}`, { method: 'POST', body: JSON.stringify(data) })
+    } catch (e) {
+      if (tooOld(c, e)) throw new Error(OLD_SERVER)
+      if (!isOffline(e)) throw e
+      return (await queue({ op: 'create', c, data: { ...data } }))!
+    }
+  },
+  async update(c: string, id: string, data: object): Promise<Rec> {
+    try {
+      if (isLocal(id)) throw new OfflineError()
+      await flush()
+      return await request<Rec>(`/${c}/${id}`, { method: 'PUT', body: JSON.stringify(data) })
+    } catch (e) {
+      if (!isOffline(e)) throw e
+      return (await queue({ op: 'update', c, id, data: { ...data } }))!
+    }
+  },
+  async remove(c: string, id: string): Promise<void> {
+    try {
+      if (isLocal(id)) throw new OfflineError()
+      await flush()
+      await request<void>(`/${c}/${id}`, { method: 'DELETE' })
+    } catch (e) {
+      if (!isOffline(e)) throw e
+      await queue({ op: 'remove', c, id })
+    }
+  },
+  async summary(): Promise<Summary> {
+    await flush()
+    try {
+      const s = await request<Summary>('/summary')
+      warmCache()
+      return s
+    } catch (e) {
+      if (!isOffline(e)) throw e
+      // Work it out here from the copy on the phone, with the same rules the server uses.
+      const all = await allCached()
+      if (!all.animals) throw e
+      return localSummary(Object.fromEntries(SUMMARY_COLLECTIONS.map((k) => [k, all[k] ?? []])))
+    }
+  },
+  status: () => request<{ ok: boolean; storage: string; ai: boolean; locked: boolean; ask?: boolean }>('/status'),
   diagnose: (body: { imageBase64: string; mediaType?: string; species?: string; notes?: string; animalId?: string }) =>
     request<{ result: Assessment; entry: Rec | null }>('/diagnose', { method: 'POST', body: JSON.stringify(body) }),
+  async ask(body: { messages: AskMessage[]; species?: string; animal?: string; history?: string[] }): Promise<VetAnswer> {
+    try {
+      return await request<VetAnswer>('/ask', { method: 'POST', body: JSON.stringify({ ...body, lang: getLang() }) })
+    } catch (e: any) {
+      if (e?.status === 404) throw new Error(OLD_SERVER)
+      throw e
+    }
+  },
+  /** Send any changes made offline now. */
+  sync: flush,
 }
 
 export const api: typeof live = DEMO
@@ -100,8 +189,23 @@ export const api: typeof live = DEMO
       ...demo,
       status: async () => ({ ok: true, storage: 'browser', ai: false, locked: false }),
       diagnose: async () => { throw new Error(NO_AI) },
+      ask: async () => { throw new Error(NO_AI) },
+      sync: async () => {},
     }
   : live
+
+export type AskMessage = { role: 'user' | 'assistant'; text: string }
+
+/** The AI's answer to a symptom question. A screening aid, never a diagnosis. */
+export type VetAnswer = {
+  urgency: 'can_wait' | 'watch_closely' | 'call_vet_today' | 'emergency'
+  answer: string
+  likelyCauses: string[]
+  doNow: string[]
+  avoid: string[]
+  callVetIf: string[]
+  followUp: string[]
+}
 
 export type Assessment = {
   animalVisible: boolean

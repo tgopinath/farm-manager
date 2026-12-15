@@ -8,6 +8,7 @@
  *   PUT    /api/:collection/:id             update (merge)
  *   DELETE /api/:collection/:id             delete
  *   POST   /api/diagnose                    AI health check of a photo
+ *   POST   /api/ask                         AI answers a symptom question (not a vet)
  *
  * When FARM_ACCESS_KEY is set, every /api call must send it in the
  * `x-farm-key` header. The app asks for it once on its Settings screen.
@@ -23,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 import * as store from './store.js'
 import { summary } from './summary.js'
 import { diagnose, aiReady } from './diagnose.js'
+import { ask, askInput } from './ask.js'
 
 const app = express()
 const PORT = Number(process.env.X_ZOHO_CATALYST_LISTEN_PORT || process.env.PORT || 4600)
@@ -31,7 +33,7 @@ const KEY = (process.env.FARM_ACCESS_KEY ?? '').trim()
 app.use(cors())
 app.use(express.json({ limit: '15mb' }))
 
-app.get('/api/status', (_req, res) => res.json({ ok: true, storage: store.backend(), ai: aiReady(), locked: !!KEY }))
+app.get('/api/status', (_req, res) => res.json({ ok: true, storage: store.backend(), ai: aiReady(), ask: aiReady(), locked: !!KEY }))
 
 app.use('/api', (req, res, next) => {
   if (!KEY || req.get('x-farm-key') === KEY) return next()
@@ -67,6 +69,19 @@ app.post('/api/diagnose', async (req, res) => {
     res.json({ result, entry })
   } catch (err) {
     console.error('[diagnose]', err)
+    res.status(err.status ?? 500).json({ error: err.message })
+  }
+})
+
+/** Symptom questions in words. Same API key as the photo check; nothing is saved here. */
+app.post('/api/ask', async (req, res) => {
+  const input = askInput.safeParse(req.body ?? {})
+  if (!input.success) return res.status(400).json({ error: 'Send messages: [{ role, text }], ending with the farmer\'s question' })
+  if (!aiReady()) return res.status(503).json({ error: 'AI help is not set up on the server (ANTHROPIC_API_KEY)' })
+  try {
+    res.json(await ask(input.data))
+  } catch (err) {
+    console.error('[ask]', err)
     res.status(err.status ?? 500).json({ error: err.message })
   }
 })

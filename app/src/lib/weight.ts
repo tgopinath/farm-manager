@@ -44,3 +44,21 @@ export function dailyGainGrams(points: WeightPoint[]): number | null {
   if (!(days > 0)) return null
   return Math.round(((b.kg - a.kg) * 1000) / days)
 }
+
+/** Gain between each pair of readings, in grams a day. */
+export function gains(points: WeightPoint[]) {
+  const out: { from: string; to: string; kg: number; days: number; gPerDay: number | null }[] = []
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]
+    const b = points[i]
+    const days = Math.round((Date.parse(b.date) - Date.parse(a.date)) / 86400000)
+    out.push({ from: a.date, to: b.date, kg: Math.round((b.kg - a.kg) * 10) / 10, days, gPerDay: days > 0 ? Math.round(((b.kg - a.kg) * 1000) / days) : null })
+  }
+  return out
+}
+
+/** Gain over the most recent interval, in grams a day. */
+export function recentGainGrams(points: WeightPoint[]) {
+  const g = gains(points).filter((x) => x.gPerDay != null)
+  return g.length ? g[g.length - 1].gPerDay : null
+}

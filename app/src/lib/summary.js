@@ -15,6 +15,17 @@ const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
 const SOON_DAYS = 7
 /** Warn when feed will run out within this many days at the current rate. */
 const FEED_DAYS = 5
+/** Days from mating to birth, on average. Chickens are not bred through the app. */
+export const GESTATION_DAYS = { goat: 150, cow: 283 }
+
+const addDays = (iso, n) => new Date(Date.parse(dayOf(iso)) + n * DAY).toISOString().slice(0, 10)
+
+/** Expected birth date of a breeding record: the saved date, or mating date + gestation. */
+export function birthDue(rec, species) {
+  if (rec.expectedDate) return dayOf(rec.expectedDate)
+  const g = GESTATION_DAYS[species]
+  return rec.matingDate && g ? addDays(rec.matingDate, g) : null
+}
 
 export function accountBalances(accounts, transactions) {
   return accounts.map((a) => {
@@ -38,9 +49,7 @@ export function stockLevel(item) {
 /** The next date a recurring maintenance task is due. */
 export function maintenanceDue(task) {
   if (task.dueDate) return dayOf(task.dueDate)
-  if (task.lastDone && num(task.everyDays) > 0) {
-    return new Date(Date.parse(dayOf(task.lastDone)) + num(task.everyDays) * DAY).toISOString().slice(0, 10)
-  }
+  if (task.lastDone && num(task.everyDays) > 0) return addDays(task.lastDone, num(task.everyDays))
   return null
 }
 
@@ -116,6 +125,25 @@ export function reminders(data, today = new Date().toISOString()) {
       detail: 'Check treatment',
       date: dayOf(today),
       ref: { collection: 'animals', id: a.id },
+    })
+  }
+
+  // Births coming up. Older servers have no breeding collection, so it may be missing.
+  for (const b of data.breeding ?? []) {
+    if (b.outcome === 'born' || b.outcome === 'failed') continue
+    const dam = animals.get(b.damId)
+    if (!dam || dam.status === 'sold' || dam.status === 'dead') continue
+    const due = birthDue(b, dam.species)
+    if (!due) continue
+    const d = daysBetween(today, due)
+    if (d > SOON_DAYS) continue
+    out.push({
+      kind: 'birth',
+      level: d < 0 ? 'overdue' : 'due',
+      title: `${dam.name || dam.tag || dam.species} is due to give birth`,
+      detail: d < 0 ? `${days(-d)} past the due date` : d === 0 ? 'Due today' : `Due in ${days(d)}`,
+      date: due,
+      ref: { collection: 'breeding', id: b.id },
     })
   }
 

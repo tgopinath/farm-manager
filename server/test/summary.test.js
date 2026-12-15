@@ -65,3 +65,27 @@ test('the app carries an identical copy of summary.js for the demo build', async
     fs.readFileSync(new URL('../src/summary.js', import.meta.url), 'utf8'),
   )
 })
+
+test('birth due dates come from the gestation length, and show up a week ahead', async () => {
+  const { birthDue } = await import('../src/summary.js')
+  assert.equal(birthDue({ matingDate: '2026-01-01' }, 'goat'), '2026-05-31') // 150 days
+  assert.equal(birthDue({ matingDate: '2026-01-01' }, 'cow'), '2026-10-11') // 283 days
+  assert.equal(birthDue({ matingDate: '2026-01-01', expectedDate: '2026-06-02' }, 'goat'), '2026-06-02')
+  assert.equal(birthDue({ matingDate: '2026-01-01' }, 'chicken'), null)
+
+  const withBirths = {
+    ...data,
+    breeding: [
+      { id: 'b1', damId: 'a1', matingDate: '2026-06-03' }, // goat, due 2026-10-31: in 3 days
+      { id: 'b2', damId: 'a1', matingDate: '2026-05-01' }, // due 2026-09-28: a month late
+      { id: 'b3', damId: 'a1', matingDate: '2026-08-01' }, // due in December: not yet
+      { id: 'b4', damId: 'a1', matingDate: '2026-06-03', outcome: 'born' },
+      { id: 'b5', damId: 'a4', matingDate: '2026-01-20' }, // the cow was sold
+    ],
+  }
+  const births = summary(withBirths, today).reminders.filter((r) => r.kind === 'birth')
+  assert.deepEqual(births.map((r) => `${r.ref.id}:${r.level}`), ['b2:overdue', 'b1:due'])
+  assert.equal(births[1].detail, 'Due in 3 days')
+  // Old servers have no breeding collection at all.
+  assert.ok(summary(data, today).reminders.every((r) => r.kind !== 'birth'))
+})

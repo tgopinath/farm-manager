@@ -1,3 +1,4 @@
+import { tr } from './i18n'
 import { Platform, useColorScheme, useWindowDimensions } from 'react-native'
 
 /**
@@ -265,8 +266,8 @@ export const niceDate = (iso?: string) => {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00`)
   if (Number.isNaN(d.getTime())) return iso
   const days = Math.round((d.getTime() - new Date(`${today()}T00:00:00`).getTime()) / 86400000)
-  if (days === 0) return 'Today'
-  if (days === -1) return 'Yesterday'
-  if (days === 1) return 'Tomorrow'
+  if (days === 0) return tr('Today')
+  if (days === -1) return tr('Yesterday')
+  if (days === 1) return tr('Tomorrow')
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) })
 }

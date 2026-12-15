@@ -26,6 +26,8 @@ export const COLLECTIONS = [
   'inventory',     // feed, medicine, equipment, produce
   'maintenance',   // upkeep tasks for sheds, pumps, fences, vehicles
   'cameras',       // CCTV / IP camera stream URLs
+  'breeding',      // matings, expected and actual births (damId, sireId)
+  'milk',          // milk yield per animal per day (morningL, eveningL)
 ]
 
 const DATA_DIR = process.env.FARM_DATA_DIR ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data')
