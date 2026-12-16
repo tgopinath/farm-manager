@@ -15,7 +15,7 @@ const LANGS = { en: 'simple English', ta: 'simple spoken Tamil (Tamil script)', 
 
 export const askInput = z.object({
   messages: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().min(1).max(4000) })).min(1).max(20)
-    .refine((m) => m[m.length - 1].role === 'user'),
+    .refine((m) => m.length > 0 && m[m.length - 1].role === 'user'),
   species: z.string().max(20).optional(),
   animal: z.string().max(400).optional(),
   history: z.array(z.string().max(400)).max(12).optional(),
@@ -41,6 +41,8 @@ Set urgency to "emergency" for: not able to stand, heavy bleeding, bloat with a 
 Write in ${LANGS[lang] ?? LANGS.en}. Short sentences, everyday farm words, no medical jargon.`
 
 let client = null
+/** Tests swap in a stand-in for Anthropic's client. */
+export const setClient = (c) => { client = c }
 
 export async function ask({ messages, species, animal, history, lang = 'en' }) {
   client ??= new Anthropic()

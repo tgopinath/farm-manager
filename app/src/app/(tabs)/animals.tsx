@@ -65,6 +65,7 @@ export default function Animals() {
         <Button small kind="secondary" icon="heart-outline" title={tr('Breeding')} onPress={() => router.push('/breeding')} />
         <Button small kind="secondary" icon="water-outline" title={tr('Milk')} onPress={() => router.push('/milk')} />
         <Button small kind="secondary" icon="trending-up-outline" title={tr('Weight gain')} onPress={() => router.push('/weights')} />
+        <Button small kind="secondary" icon="storefront-outline" title={tr('Buy and sell')} onPress={() => router.push('/market')} />
       </Row>
 
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: 10, marginBottom: 14, alignItems: wide ? 'center' : 'stretch', justifyContent: 'space-between' }}>

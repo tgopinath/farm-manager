@@ -1,0 +1,36 @@
+    // ── FARM MANAGER MARKETPLACE (begin) — every collection is prefixed fm_.
+    // Animals for sale that anyone can browse. A farmer (anonymous sign-in) posts a listing as
+    // themself with status 'active'; only they can mark it sold or remove it. A moderator (uid in
+    // fm_mods, added by hand) can hide a listing. Reports are write-only for everyone else.
+    function fmMod() { return request.auth != null && exists(/databases/$(database)/documents/fm_mods/$(request.auth.uid)); }
+    function fmMine(d) { return request.auth != null && d.uid == request.auth.uid; }
+    function fmStr(d, k, lo, hi) { return d[k] is string && d[k].size() >= lo && d[k].size() <= hi; }
+    function fmOptS(d, k, hi) { return !(k in d) || (d[k] is string && d[k].size() <= hi); }
+    function fmOptN(d, k, hi) { return !(k in d) || (d[k] is int && d[k] > 0 && d[k] <= hi); }
+    match /fm_mods/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+    match /fm_listings/{id} {
+      allow read: if resource.data.status == 'active' || fmMine(resource.data) || fmMod();
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'title', 'species', 'breed', 'sex', 'ageMonths', 'weightKg', 'price', 'district', 'place', 'seller', 'phone', 'note', 'vaccines', 'status', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time
+        && fmStr(request.resource.data, 'title', 1, 60) && fmStr(request.resource.data, 'species', 1, 20)
+        && fmStr(request.resource.data, 'seller', 1, 40) && request.resource.data.phone is string && request.resource.data.phone.matches('^[0-9+ -]{8,16}$')
+        && fmOptS(request.resource.data, 'breed', 40) && fmOptS(request.resource.data, 'sex', 10) && fmOptS(request.resource.data, 'district', 40)
+        && fmOptS(request.resource.data, 'place', 60) && fmOptS(request.resource.data, 'note', 400) && fmOptS(request.resource.data, 'vaccines', 300)
+        && fmOptN(request.resource.data, 'ageMonths', 360) && fmOptN(request.resource.data, 'weightKg', 2000) && fmOptN(request.resource.data, 'price', 10000000);
+      allow update: if (fmMine(resource.data) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'price'])
+          && request.resource.data.status in ['active', 'sold'] && resource.data.status != 'hidden' && fmOptN(request.resource.data, 'price', 10000000))
+        || (fmMod() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status in ['active', 'hidden']);
+      allow delete: if fmMine(resource.data) || fmMod();
+    }
+    match /fm_reports/{id} {
+      allow create: if request.auth != null && request.resource.data.keys().hasOnly(['uid', 'listing', 'reason', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid && request.resource.data.createdAt == request.time
+        && fmStr(request.resource.data, 'listing', 1, 60) && fmStr(request.resource.data, 'reason', 1, 300);
+      allow read, delete: if fmMod();
+    }
+    // ── FARM MANAGER MARKETPLACE (end)

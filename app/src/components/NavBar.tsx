@@ -29,7 +29,7 @@ const web = Platform.OS === 'web'
 /** Which sidebar item a path belongs to, so detail pages keep their section lit. */
 function sectionOf(path: string) {
   if (path === '/' || path.startsWith('/vaccinations')) return 'index'
-  if (/^\/(animal|breeding|birth|family|milk|weights|weigh|sale-card|ask-vet)/.test(path)) return 'animals'
+  if (/^\/(animal|breeding|birth|family|milk|weights|weigh|sale-card|ask-vet|market)/.test(path)) return 'animals'
   if (path.startsWith('/camera') || path.startsWith('/health-check')) return 'cameras'
   if (path.startsWith('/money')) return 'money'
   if (path.startsWith('/stock')) return 'stock'

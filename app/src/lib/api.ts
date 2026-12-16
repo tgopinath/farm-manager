@@ -39,6 +39,15 @@ export type Summary = {
 
 const URL_KEY = 'farm.serverUrl'
 const KEY_KEY = 'farm.accessKey'
+const TOKEN_KEY = 'farm.token'
+const USER_KEY = 'farm.user'
+
+export type Role = 'owner' | 'manager' | 'worker' | 'viewer'
+export type Member = { id: string; name: string; username: string; role: Role; disabled?: boolean; createdAt?: string }
+
+/** Screens listen for this to send the person to the sign-in screen when the server asks. */
+const loginListeners = new Set<() => void>()
+export const onNeedLogin = (fn: () => void) => { loginListeners.add(fn); return () => { loginListeners.delete(fn) } }
 
 function defaultUrl() {
   if (Platform.OS === 'web') {
@@ -49,18 +58,35 @@ function defaultUrl() {
   return host ? `http://${host}:4600` : ''
 }
 
-let cache: { url: string; key: string } | null = null
+let cache: { url: string; key: string; token: string; user: Member | null } | null = null
 
 async function settings() {
   if (cache) return cache
   let url = ''
   let key = ''
+  let token = ''
+  let user: Member | null = null
   try {
     url = (await AsyncStorage.getItem(URL_KEY)) ?? ''
     key = (await AsyncStorage.getItem(KEY_KEY)) ?? ''
+    token = (await AsyncStorage.getItem(TOKEN_KEY)) ?? ''
+    user = JSON.parse((await AsyncStorage.getItem(USER_KEY)) || 'null')
   } catch {}
-  cache = { url: url || defaultUrl(), key }
+  cache = { url: url || defaultUrl(), key, token, user }
   return cache
+}
+
+/** The signed-in person on this device (null before team accounts are set up, or after signing out). */
+export async function currentUser() {
+  return (await settings()).user
+}
+
+async function saveSession(token: string, user: Member | null) {
+  const s = await settings()
+  s.token = token
+  s.user = user
+  if (token) { await AsyncStorage.setItem(TOKEN_KEY, token); await AsyncStorage.setItem(USER_KEY, JSON.stringify(user)) }
+  else { await AsyncStorage.removeItem(TOKEN_KEY); await AsyncStorage.removeItem(USER_KEY) }
 }
 
 export async function getSettings() {
@@ -71,17 +97,18 @@ export async function saveSettings(url: string, key: string) {
   const clean = url.trim().replace(/\/+$/, '')
   await AsyncStorage.setItem(URL_KEY, clean)
   await AsyncStorage.setItem(KEY_KEY, key.trim())
-  cache = { url: clean || defaultUrl(), key: key.trim() }
+  const prev = cache
+  cache = { url: clean || defaultUrl(), key: key.trim(), token: prev?.token ?? '', user: prev?.user ?? null }
 }
 
 export async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   if (DEMO) throw new Error(NO_AI)
-  const { url, key } = await settings()
+  const { url, key, token } = await settings()
   let res: Response
   try {
     res = await fetch(`${url}/api${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...(key ? { 'x-farm-key': key } : {}), ...init.headers },
+      headers: { 'Content-Type': 'application/json', ...(key ? { 'x-farm-key': key } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers },
     })
   } catch {
     // No answer at all: no signal, or the server is down. Callers fall back to the copy on the phone.
@@ -91,8 +118,44 @@ export async function request<T = any>(path: string, init: RequestInit = {}): Pr
   setReachable(true)
   if (res.status === 204) return undefined as T
   const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(body.error ?? `Server said ${res.status}`), { status: res.status })
+  if (res.status === 401 && body.code === 'login') loginListeners.forEach((fn) => fn())
+  if (!res.ok) throw Object.assign(new Error(body.error ?? `Server said ${res.status}`), { status: res.status, code: body.code })
   return body as T
+}
+
+const post = <T,>(path: string, body: object, method = 'POST') => request<T>(path, { method, body: JSON.stringify(body) })
+type Session = { token: string; user: Member }
+
+/** Team accounts: one sign-in per person, each with a role (see server/src/auth.js). */
+export const team = {
+  state: () => request<{ setup: boolean; legacyKey: boolean }>('/auth/state'),
+  async setup(body: { name: string; username: string; password: string; accessKey?: string }) {
+    const s = await post<Session>('/auth/setup', body)
+    await saveSession(s.token, s.user)
+    return s.user
+  },
+  async login(username: string, password: string) {
+    const s = await post<Session>('/auth/login', { username, password })
+    await saveSession(s.token, s.user)
+    return s.user
+  },
+  signOut: () => saveSession('', null),
+  async changePassword(current: string, password: string) {
+    const s = await post<Session>('/auth/password', { current, password })
+    await saveSession(s.token, s.user)
+  },
+  list: () => request<Member[]>('/team'),
+  add: (body: { name: string; username: string; password: string; role: Role }) => post<Member>('/team', body),
+  update: (id: string, body: Partial<{ name: string; role: Role; password: string; disabled: boolean }>) => post<Member>(`/team/${id}`, body, 'PUT'),
+  remove: (id: string) => request<void>(`/team/${id}`, { method: 'DELETE' }),
+}
+
+/** What a role may change, mirroring the server's rule so screens can hide what would be refused. */
+const WORKER_WRITE = new Set(['animals', 'health', 'vaccinations', 'breeding', 'milk', 'inventory', 'maintenance'])
+export function canChange(role: Role | undefined, collection: string, del = false) {
+  if (!role || role === 'owner' || role === 'manager') return true
+  if (role === 'worker') return !del && WORKER_WRITE.has(collection)
+  return false
 }
 
 /** Collections added after the first release; an older farm server answers 404 for them. */
@@ -169,7 +232,7 @@ const live = {
       return localSummary(Object.fromEntries(SUMMARY_COLLECTIONS.map((k) => [k, all[k] ?? []])))
     }
   },
-  status: () => request<{ ok: boolean; storage: string; ai: boolean; locked: boolean; ask?: boolean }>('/status'),
+  status: () => request<{ ok: boolean; storage: string; ai: boolean; locked: boolean; ask?: boolean; accounts?: boolean }>('/status'),
   diagnose: (body: { imageBase64: string; mediaType?: string; species?: string; notes?: string; animalId?: string }) =>
     request<{ result: Assessment; entry: Rec | null }>('/diagnose', { method: 'POST', body: JSON.stringify(body) }),
   async ask(body: { messages: AskMessage[]; species?: string; animal?: string; history?: string[] }): Promise<VetAnswer> {

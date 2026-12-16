@@ -58,12 +58,28 @@ FARM_CATALYST_CLIENT_SECRET=...
 FARM_CATALYST_REFRESH_TOKEN=...
 FARM_CATALYST_ENV=Development
 FARM_CATALYST_TABLE=farm_records     # columns: collection varchar(50), rec_id varchar(64), data text
-FARM_ACCESS_KEY=choose-a-passphrase   # the app sends it as x-farm-key
+FARM_SESSION_SECRET=long-random-text  # optional; signs sign-in tokens (otherwise made and stored on first start)
+ANTHROPIC_API_KEY=...                 # optional; AI health check and Ask about symptoms
 ```
 
 Collections: animals (with `sireId`, `damId`, `forSale`, `askingPrice`), health, vaccinations, transactions, accounts, inventory, maintenance, cameras, breeding and milk. Every collection lives in the same `farm_records` table, so adding breeding and milk needed no table change, only the updated server. An older server answers 404 for them: the app then shows them empty and says "update the server" instead of failing.
 
-Team access is still the one shared `FARM_ACCESS_KEY`; there are no per-person accounts or roles yet.
+### Team access
+
+Each person has their own sign-in and a role (`server/src/auth.js`):
+
+| Role | Can |
+|---|---|
+| Owner | Everything, and adds, pauses or removes people (People and roles in Settings) |
+| Manager | Everything except the team |
+| Worker | Sees everything; adds and updates animals, health, vaccinations, breeding, milk, stock and upkeep. No money, bank accounts or cameras, no deleting |
+| Viewer | Sees everything, changes nothing |
+
+The first person to open a new server creates the owner account. A server that used the old shared `FARM_ACCESS_KEY` keeps it until then, and creating the owner asks for it once; after that the key no longer opens anything. Passwords are stored as scrypt hashes; tokens last 30 days and end when the password or role changes.
+
+### Buy and sell marketplace
+
+Animals listed from an animal's Sale card ("Post to the marketplace") go to Firestore on the shared gopinath-apps project, in `fm_listings`. Anyone can browse them in Buy and sell (Animals tab) and call or WhatsApp the seller; the seller (this phone, anonymous Firebase sign-in) marks them sold or removes them. Rules are the fm_ block in `firebase/fm.rules`. It switches on when the app is built with `EXPO_PUBLIC_FIREBASE_CONFIG` (the public web config JSON) and the rules are merged into the live file; Anonymous sign-in must be on. Moderators are uids added by hand to `fm_mods`.
 
 ## Deploy (web + API on Catalyst AppSail)
 
@@ -89,4 +105,8 @@ Browsers and phone WebViews can't play RTSP. Use the camera or NVR's HLS (`.m3u8
 ```bash
 cd server && npm test     # reminder and dashboard logic, birth due dates
 cd app && npx tsc --noEmit && npm test   # weight, breeding, family tree, milk and listing maths
+cd firebase && npm install && npm test   # marketplace rules + the app's market client on the emulators (Java 11+)
+cd app && npx expo export --platform web && cd .. && node scripts/e2e-team.mjs   # sign-in and team screens in headless Chrome
 ```
+
+`server` tests cover team access (`test/team.test.js`) and Ask about symptoms with the AI mocked (`test/ask.test.js`).

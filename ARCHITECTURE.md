@@ -27,7 +27,7 @@ flowchart TD
     AS["AsyncStorage<br>server URL and key"]
   end
   subgraph SV["Farm server: Node and Express"]
-    E["index.js routes"]
+    E["app.js routes<br>auth.js roles"]
     M["store.js<br>in-memory maps"]
     F["db.json file"]
   end
@@ -100,7 +100,7 @@ Every screen loads through `useLoader` in `hooks.ts`, which refetches whenever t
 |---|---|
 | Farm records (full) | Server memory, written through to Catalyst `farm_records` (collection, rec_id, data) or `server/data/db.json` |
 | Farm records (demo) | localStorage key `farm.demo.v2` in the browser. On phones there is no localStorage, so it is kept in memory until the app closes |
-| Server address, access key | AsyncStorage keys `farm.serverUrl`, `farm.accessKey` |
+| Server address, access key, sign-in | AsyncStorage keys `farm.serverUrl`, `farm.accessKey`, `farm.token`, `farm.user` |
 | Offline copy and outbox (full) | AsyncStorage keys `farm.cache.v1` (last list of each collection) and `farm.outbox.v1` (changes waiting to send) |
 | Language | AsyncStorage key `farm.lang`: `en`, `ta` or `hi` |
 | Reminders on the phone | Local notifications from expo-notifications, rebuilt on every dashboard load |
@@ -209,7 +209,9 @@ _Feed items become "feed" reminders; medicine, equipment and produce become "sto
 | `components/ui.tsx` | Shared building blocks that change shape per platform: cards, lists, buttons, chips, sheets, FAB, toast |
 | `components/ios.tsx` | SF Symbols mapping, haptics, large-title navigation bar, bar buttons for the iOS look |
 | `components/CameraPlayer` | Plays a camera in a WebView on phones and an iframe on the web, via a tiny HTML page |
-| `server/src/index.js` | Express routes, access-key check, diagnose and camera-check routes, serves a built web app when present |
+| `server/src/index.js`, `server/src/app.js` | Starts the server; `app.js` has the Express routes, diagnose and camera-check routes, and serves a built web app when present |
+| `server/src/auth.js` | Team accounts, sign-in tokens, roles, the owner's team routes |
+| `app/src/lib/market.ts` | Marketplace client: Firestore REST with anonymous sign-in, used by Buy and sell and the Sale card |
 | `server/src/store.js` | In-memory collections with write-through to Catalyst or a JSON file |
 | `server/src/catalyst.js` | Catalyst Data Store REST calls, OAuth refresh-token exchange, pagination |
 | `server/src/diagnose.js` | Prompt, Zod schema and Claude call for the photo check |
@@ -238,7 +240,7 @@ On the web, `?app=android` and `?app=ios` preview the two native looks, and iOS 
 | Mux test stream | The demo farm's sample camera | Public test stream |
 | Inter (Google Fonts package) | Text on web and Android | OFL |
 
-Server access is guarded by an optional shared passphrase, `FARM_ACCESS_KEY`, which the app sends in the `x-farm-key` header. There are no user accounts; a Google sign-in was tried and removed on 13 November 2026.
+Server access uses per-person accounts with roles (owner, manager, worker, viewer) in `server/src/auth.js`: scrypt password hashes in the `users` collection (never served by the generic routes), HMAC-signed bearer tokens, and a role check on every write. Before the first owner exists, the old shared passphrase `FARM_ACCESS_KEY` (header `x-farm-key`) still applies. A Google sign-in was tried and removed on 13 November 2026.
 
 ## Offline, performance, privacy and accessibility
 

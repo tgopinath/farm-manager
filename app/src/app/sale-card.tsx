@@ -5,7 +5,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import Constants from 'expo-constants'
 import qrcode from 'qrcode-generator'
 import { Badge, Button, Card, Chip, Empty, Input, Row, Screen, SpeciesIcon, T, useToast } from '../components/ui'
+import { router } from 'expo-router'
 import { api } from '../lib/api'
+import { market, marketOn } from '../lib/marketApp'
 import { useCollection } from '../lib/hooks'
 import { getLang, LANGS, tr, type Lang } from '../lib/i18n'
 import { listingUrl, type Listing } from '../lib/listing'
@@ -74,6 +76,7 @@ export default function SaleCard() {
   const vacc = useCollection('vaccinations')
   const [lang, setLang] = useState<Lang>(getLang())
   const [typedPrice, setPrice] = useState<string | null>(null)
+  const [posting, setPosting] = useState(false)
   const [seller, setSeller] = useState('')
   const [phone, setPhone] = useState('')
   const [place, setPlace] = useState('')
@@ -150,6 +153,21 @@ export default function SaleCard() {
 
   async function share() {
     try { await Share.share({ message }) } catch {}
+  }
+  async function postToMarket() {
+    if (!market) return
+    if (!seller || phone.replace(/\D/g, '').length < 8) { toast(tr('Add your name and phone number first')); return }
+    setPosting(true)
+    try {
+      const months = a!.birthDate ? Math.floor((Date.now() - Date.parse(a!.birthDate)) / (30.44 * 86400000)) : undefined
+      await market.post({
+        title: name, species: a!.species || 'other', breed: a!.breed, sex: a!.sex, ageMonths: months, weightKg: Number(a!.weightKg) || undefined,
+        price: Number(price) || undefined, place, seller, phone,
+        vaccines: given.slice(0, 6).map((v) => `${v.vaccine} ${fullDate(v.givenDate)}`).join(', ') || undefined,
+      })
+      if (!forSale) await markForSale(true)
+      toast(tr('{name} is now in the marketplace', { name }), { label: tr('See it'), onPress: () => router.push('/market') })
+    } catch (e: any) { toast(e.message) } finally { setPosting(false) }
   }
   async function copyLink() {
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -240,6 +258,7 @@ export default function SaleCard() {
         <Button icon="logo-whatsapp" title={tr('Share on WhatsApp')} onPress={whatsapp} />
         <Button kind="secondary" icon="share-outline" title={tr('Share')} onPress={share} />
         <Button kind="secondary" icon="link-outline" title={tr('Copy link')} onPress={copyLink} />
+        {marketOn ? <Button kind="secondary" icon="storefront-outline" title={tr('Post to the marketplace')} busy={posting} onPress={postToMarket} /> : null}
       </Row>
       <T muted size={12} style={{ marginTop: 10 }}>{tr('The link opens a listing page with these details. Anyone with the link can see them, including your phone number.')}</T>
     </Screen>

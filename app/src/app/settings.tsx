@@ -1,7 +1,8 @@
 import { Platform, View } from 'react-native'
 import { useEffect, useState } from 'react'
 import { Button, Card, Chip, Input, Row, Screen, T } from '../components/ui'
-import { api, DEMO, getSettings, saveSettings } from '../lib/api'
+import { router } from 'expo-router'
+import { api, currentUser, DEMO, getSettings, saveSettings, team, type Member } from '../lib/api'
 import { demo } from '../lib/demo'
 import { useTheme } from '../lib/theme'
 import { getLang, LANGS, saveLang, tr } from '../lib/i18n'
@@ -14,9 +15,12 @@ export default function Settings() {
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [sync, setSync] = useState<SyncState | null>(null)
+  const [me, setMe] = useState<Member | null>(null)
+  const [accounts, setAccounts] = useState<boolean | null>(null)
 
   useEffect(() => {
     getSettings().then((s) => { setUrl(s.url); setKey(s.key) })
+    if (!DEMO) { currentUser().then(setMe); team.state().then((st) => setAccounts(!st.setup)).catch(() => {}) }
   }, [])
   useEffect(() => (DEMO ? undefined : onSync(setSync)), [])
 
@@ -64,6 +68,16 @@ export default function Settings() {
   return (
     <Screen max={760}>
       {language}
+      <Card style={{ marginBottom: 20, gap: 8 }}>
+        <T weight={600}>{tr('Team')}</T>
+        {me ? <T size={14}>{tr('Signed in as {name} ({role})', { name: me.name, role: tr(me.role[0].toUpperCase() + me.role.slice(1)) })}</T>
+          : <T muted size={13}>{accounts ? tr('Not signed in.') : tr('Give each person their own sign-in and role instead of one shared key.')}</T>}
+        <Row gap={8}>
+          {me ? <Button small kind="secondary" icon="log-out-outline" title={tr('Sign out')} onPress={async () => { await team.signOut(); setMe(null); router.push('/sign-in') }} />
+            : <Button small icon="log-in-outline" title={accounts ? tr('Sign in') : tr('Create the owner account')} onPress={() => router.push('/sign-in')} />}
+          {me?.role === 'owner' ? <Button small kind="secondary" icon="people-outline" title={tr('People and roles')} onPress={() => router.push('/team')} /> : null}
+        </Row>
+      </Card>
       <Input
         label={tr('Farm server address')}
         value={url}
@@ -78,7 +92,7 @@ export default function Settings() {
         label={tr('Farm access key')}
         value={key}
         onChangeText={setKey}
-        placeholder="Only if the server has one set"
+        placeholder="Only for servers without team accounts"
         autoCapitalize="none"
         autoCorrect={false}
         secureTextEntry

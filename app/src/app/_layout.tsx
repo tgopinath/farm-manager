@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router/stack'
-import { usePathname } from 'expo-router'
+import { router, usePathname } from 'expo-router'
 import Constants from 'expo-constants'
 import { StatusBar } from 'expo-status-bar'
 import { Platform, Text, View } from 'react-native'
@@ -7,8 +7,8 @@ import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_7
 import { ToastProvider } from '../components/ui'
 import { Sidebar } from '../components/NavBar'
 import { HIG, M3, font, useTheme, useWide } from '../lib/theme'
-import { api, DEMO } from '../lib/api'
-import { useEffect, useState } from 'react'
+import { api, DEMO, onNeedLogin } from '../lib/api'
+import { useEffect, useRef, useState } from 'react'
 import { loadLang, onLangChange, tr, type Lang } from '../lib/i18n'
 import { onSync, type SyncState } from '../lib/offline'
 
@@ -72,6 +72,11 @@ export default function RootLayout() {
   // A buyer opening a shared listing sees just the listing, without the farm's navigation.
   const bare = usePathname() === '/listing'
   useServiceWorker()
+  // Team accounts: when the farm server says "please sign in", open the sign-in screen (not on top of itself or Settings).
+  const path = usePathname()
+  const pathRef = useRef(path)
+  pathRef.current = path
+  useEffect(() => (DEMO ? undefined : onNeedLogin(() => { if (!/^\/(sign-in|settings|listing|market)/.test(pathRef.current)) router.push('/sign-in') })), [])
   useEffect(() => {
     loadLang().then(setLang)
     return onLangChange(setLang)
@@ -128,6 +133,9 @@ export default function RootLayout() {
           <Stack.Screen name="health-check" options={{ title: tr('Health check') }} />
           <Stack.Screen name="vaccinations" options={{ title: tr('Vaccinations') }} />
           <Stack.Screen name="settings" options={{ title: tr('Settings') }} />
+          <Stack.Screen name="sign-in" options={{ title: tr('Sign in') }} />
+          <Stack.Screen name="market" options={{ title: tr('Buy and sell') }} />
+          <Stack.Screen name="team" options={{ title: tr('People and roles') }} />
         </Stack>
         </View>
         </View>
